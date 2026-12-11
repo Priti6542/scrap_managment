@@ -23,7 +23,8 @@ const createQuotationSchema = Joi.object({
 
 const getQuotationsQuerySchema = Joi.object({
   listingId: uuid.optional(),
-  status: quotationStatus.optional()
+  status: quotationStatus.optional(),
+  scope: Joi.string().valid("sent", "received").optional()
 });
 
 const handleValidation = (req, res, next, validationResult, target = "body") => {

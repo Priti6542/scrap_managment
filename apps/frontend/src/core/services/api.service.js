@@ -219,6 +219,97 @@ class ApiService {
   }
 
   // =========================================================
+  // MARKETPLACE AUCTIONS
+  // =========================================================
+
+  static getAuctions(params = {}) {
+    return this.axiosInstance.get(ServerUrl.API_GET_AUCTIONS, { params });
+  }
+
+  static getAuctionById(id) {
+    return this.axiosInstance.get(ServerUrl.API_GET_AUCTION_BY_ID(id));
+  }
+
+  static createAuction(data) {
+    return this.axiosInstance.post(ServerUrl.API_CREATE_AUCTION, data);
+  }
+
+  static startAuction(id) {
+    return this.axiosInstance.patch(ServerUrl.API_START_AUCTION(id));
+  }
+
+  static closeAuction(id) {
+    return this.axiosInstance.patch(ServerUrl.API_CLOSE_AUCTION(id));
+  }
+
+  static cancelAuction(id) {
+    return this.axiosInstance.patch(ServerUrl.API_CANCEL_AUCTION(id));
+  }
+
+  static placeBid(id, data) {
+    return this.axiosInstance.post(ServerUrl.API_PLACE_BID(id), data);
+  }
+
+  static getMyBids(params = {}) {
+    return this.axiosInstance.get(ServerUrl.API_GET_MY_BIDS, { params });
+  }
+
+  static getWonAuctions() {
+    return this.axiosInstance.get(ServerUrl.API_GET_WON_AUCTIONS);
+  }
+
+  // =========================================================
+  // MARKETPLACE TENDERS
+  // =========================================================
+
+  static getTenders(params = {}) {
+    return this.axiosInstance.get(ServerUrl.API_GET_TENDERS, { params });
+  }
+
+  static getTenderById(id) {
+    return this.axiosInstance.get(ServerUrl.API_GET_TENDER_BY_ID(id));
+  }
+
+  static createTender(data) {
+    return this.axiosInstance.post(ServerUrl.API_CREATE_TENDER, data);
+  }
+
+  static publishTender(id) {
+    return this.axiosInstance.patch(ServerUrl.API_PUBLISH_TENDER(id));
+  }
+
+  static startTender(id) {
+    return this.axiosInstance.patch(ServerUrl.API_START_TENDER(id));
+  }
+
+  static closeTender(id) {
+    return this.axiosInstance.patch(ServerUrl.API_CLOSE_TENDER(id));
+  }
+
+  static cancelTender(id) {
+    return this.axiosInstance.patch(ServerUrl.API_CANCEL_TENDER(id));
+  }
+
+  static submitTenderOffer(id, data) {
+    return this.axiosInstance.post(ServerUrl.API_SUBMIT_TENDER_OFFER(id), data);
+  }
+
+  static getMyTenderSubmissions() {
+    return this.axiosInstance.get(ServerUrl.API_GET_MY_TENDER_SUBMISSIONS);
+  }
+
+  static evaluateTenderSubmission(id, submissionId, data) {
+    return this.axiosInstance.patch(
+      ServerUrl.API_EVALUATE_TENDER_SUBMISSION(id, submissionId),
+      data
+    );
+  }
+
+  static awardTender(id, data) {
+    return this.axiosInstance.post(ServerUrl.API_AWARD_TENDER(id), data);
+  }
+
+  // =========================================================
   // ADMIN DASHBOARD
   // =========================================================
 

@@ -6,7 +6,7 @@ import Navbar from "../components/Navbar";
 const DashboardLayout = () => {
   return (
     <div className="min-h-screen bg-background">
-      <Navbar/>
+      <Navbar dashboard />
 
       <div className="flex">
         <Sidebar />

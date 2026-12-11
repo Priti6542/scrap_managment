@@ -1,5 +1,6 @@
 import prisma from '../../../core/lib/prisma.js';
 import { Prisma } from '@prisma/client';
+import { reconcileScrapOnSale } from '../../scrap/scrap.service.js';
 
 const notFoundError = (message = 'Quotation not found') => {
   const error = new Error(message);
@@ -13,11 +14,33 @@ const forbiddenError = (message) => {
   return error;
 };
 
+const assertNotTenderListing = (listing) => {
+  if (!listing) {
+    throw notFoundError('Listing not found');
+  }
+  if (listing.sellingMode === 'TENDER') {
+    const error = new Error('Tender listings cannot accept standard quotations');
+    error.statusCode = 400;
+    throw error;
+  }
+};
+
+const ALLOWED_QUOTATION_SUBMITTER_BY_SELLER = {
+  INDUSTRY: 'DEALER',
+  DEALER: 'BUYER',
+};
+
 export const createQuotation = async (data, userId, organisationId) => {
   // Validate that the listing exists and is active
   const listing = await prisma.listing.findUnique({
     where: { id: data.listingId },
-    include: { scrapRecord: true }
+    include: {
+      scrapRecord: {
+        include: {
+          owner: { select: { id: true, businessType: true } }
+        }
+      }
+    }
   });
 
   if (!listing) {
@@ -28,8 +51,31 @@ export const createQuotation = async (data, userId, organisationId) => {
     throw new Error('Can only submit quotations for PUBLISHED listings');
   }
 
+  assertNotTenderListing(listing);
+
   if (listing.scrapRecord.ownerId === organisationId) {
     throw forbiddenError('Cannot submit a quotation on your own listing');
+  }
+
+  const buyerOrganisation = await prisma.organisation.findUnique({
+    where: { id: organisationId },
+    select: { id: true, businessType: true }
+  });
+
+  if (!buyerOrganisation) {
+    throw forbiddenError('User organisation not found');
+  }
+
+  const sellerBusinessType = listing.scrapRecord.owner?.businessType;
+  const requiredBuyerType = ALLOWED_QUOTATION_SUBMITTER_BY_SELLER[sellerBusinessType];
+  if (!requiredBuyerType) {
+    throw forbiddenError('Quotations are not permitted for BUYER-owned listings');
+  }
+
+  if (buyerOrganisation.businessType !== requiredBuyerType) {
+    throw forbiddenError(
+      `Only ${requiredBuyerType} organisations can submit quotations on ${sellerBusinessType} listings`
+    );
   }
 
   // Use Decimal for exact financial arithmetic (avoids floating-point drift)
@@ -54,15 +100,51 @@ export const createQuotation = async (data, userId, organisationId) => {
   });
 };
 
-export const getQuotations = async (filters, organisationId, role) => {
+const QUOTATION_INCLUDE = {
+  listing: {
+    include: {
+      scrapRecord: {
+        include: {
+          category: { select: { id: true, name: true } },
+          owner: {
+            select: {
+              id: true,
+              companyName: true,
+              businessType: true,
+              city: true,
+              state: true
+            }
+          }
+        }
+      }
+    }
+  },
+  buyer: {
+    select: { companyName: true, contactName: true, contactPhone: true, businessType: true }
+  }
+};
+
+export const getQuotations = async (filters = {}, organisationId, role) => {
+  if (!organisationId) {
+    throw forbiddenError('User must belong to an organisation');
+  }
+
   const where = {};
 
-  // If industry, get quotations received for their listings
-  // If buyer/dealer, get quotations they submitted
   if (role === 'INDUSTRY') {
     where.listing = {
       scrapRecord: { ownerId: organisationId }
     };
+    where.buyer = { businessType: 'DEALER' };
+  } else if (role === 'DEALER') {
+    if (filters.scope === 'received') {
+      where.listing = {
+        scrapRecord: { ownerId: organisationId }
+      };
+      where.buyer = { businessType: 'BUYER' };
+    } else {
+      where.buyerId = organisationId;
+    }
   } else {
     where.buyerId = organisationId;
   }
@@ -76,14 +158,7 @@ export const getQuotations = async (filters, organisationId, role) => {
 
   return await prisma.quotation.findMany({
     where,
-    include: {
-      listing: {
-        include: { scrapRecord: true }
-      },
-      buyer: {
-        select: { companyName: true, contactName: true, contactPhone: true }
-      }
-    },
+    include: QUOTATION_INCLUDE,
     orderBy: { createdAt: 'desc' }
   });
 };
@@ -91,14 +166,7 @@ export const getQuotations = async (filters, organisationId, role) => {
 export const getQuotationById = async (id, organisationId, role) => {
   const quotation = await prisma.quotation.findUnique({
     where: { id },
-    include: {
-      listing: {
-        include: { scrapRecord: true }
-      },
-      buyer: {
-        select: { companyName: true, contactName: true, contactPhone: true }
-      }
-    }
+    include: QUOTATION_INCLUDE
   });
 
   if (!quotation) {
@@ -116,17 +184,28 @@ export const getQuotationById = async (id, organisationId, role) => {
   return quotation;
 };
 
-// Accept quotation (Industry action)
-export const acceptQuotation = async (id, organisationId) => {
+// Accept quotation (Industry / Dealer listing owner action)
+export const acceptQuotation = async (id, organisationId, userId = null) => {
   const quotation = await prisma.quotation.findUnique({
     where: { id },
     include: { listing: { include: { scrapRecord: true } } }
   });
 
   if (!quotation) throw notFoundError();
+  if (!quotation.listing) throw notFoundError('Listing not found');
 
-  if (quotation.listing.scrapRecord.ownerId !== organisationId) {
+  if (quotation.listing.scrapRecord?.ownerId !== organisationId) {
     throw forbiddenError('Unauthorized to accept this quotation');
+  }
+
+  assertNotTenderListing(quotation.listing);
+
+  if (quotation.status !== 'SUBMITTED') {
+    throw new Error('Quotation is not in SUBMITTED state');
+  }
+
+  if (quotation.listing.status !== 'PUBLISHED') {
+    throw new Error('Can only accept quotations for PUBLISHED listings');
   }
 
   if (quotation.validUntil && new Date(quotation.validUntil) < new Date()) {
@@ -135,6 +214,18 @@ export const acceptQuotation = async (id, organisationId) => {
       data: { status: 'EXPIRED' }
     });
     throw new Error('Quotation has expired and cannot be accepted');
+  }
+
+  const acceptedQty = new Prisma.Decimal(quotation.quantityKg);
+  const acceptedPrice = new Prisma.Decimal(quotation.pricePerKg);
+  const listingQty = new Prisma.Decimal(quotation.listing.quantityKg);
+
+  if (acceptedQty.lessThanOrEqualTo(0) || acceptedPrice.lessThanOrEqualTo(0)) {
+    throw new Error('Quotation quantity and price must be greater than 0');
+  }
+
+  if (acceptedQty.greaterThan(listingQty)) {
+    throw new Error('Quotation quantity exceeds listing quantity');
   }
 
   return await prisma.$transaction(async (tx) => {
@@ -148,6 +239,37 @@ export const acceptQuotation = async (id, organisationId) => {
       throw new Error('Quotation is not in SUBMITTED state');
     }
 
+    // Atomically transition listing only if still PUBLISHED
+    const closedListing = await tx.listing.updateMany({
+      where: { id: quotation.listingId, status: 'PUBLISHED' },
+      data: { status: 'OFFER_ACCEPTED', closedAt: new Date() }
+    });
+
+    if (closedListing.count === 0) {
+      throw new Error('Listing is no longer open for quotation acceptance');
+    }
+
+    const existingSale = await tx.sale.findFirst({
+      where: {
+        OR: [
+          { listingId: quotation.listingId },
+          { quotationId: quotation.id }
+        ]
+      }
+    });
+
+    if (existingSale) {
+      throw new Error('Sale already exists for this listing or quotation');
+    }
+
+    // Reconcile ScrapRecord inventory ledger atomically before creating the Sale
+    const { sellerType } = await reconcileScrapOnSale(
+      tx,
+      quotation.listing.scrapRecordId,
+      listingQty,
+      acceptedQty
+    );
+
     // Reject sibling quotations on the same listing so only one can ever be accepted
     await tx.quotation.updateMany({
       where: {
@@ -158,12 +280,27 @@ export const acceptQuotation = async (id, organisationId) => {
       data: { status: 'REJECTED' }
     });
 
-    await tx.listing.update({
-      where: { id: quotation.listingId },
-      data: { status: 'OFFER_ACCEPTED' }
+    const totalValue = acceptedPrice.mul(acceptedQty);
+
+    await tx.sale.create({
+      data: {
+        listingId: quotation.listingId,
+        quotationId: quotation.id,
+        sellerId: organisationId,
+        buyerId: quotation.buyerId,
+        sellerType,
+        quantityKg: acceptedQty,
+        pricePerKg: acceptedPrice,
+        totalValue,
+        status: 'ACCEPTED',
+        acceptedByUserId: userId || null
+      }
     });
 
-    return tx.quotation.findUnique({ where: { id } });
+    return tx.quotation.findUnique({
+      where: { id },
+      include: { sale: true }
+    });
   });
 };
 
@@ -175,10 +312,13 @@ export const rejectQuotation = async (id, organisationId) => {
   });
 
   if (!quotation) throw notFoundError();
+  if (!quotation.listing) throw notFoundError('Listing not found');
 
-  if (quotation.listing.scrapRecord.ownerId !== organisationId) {
+  if (quotation.listing.scrapRecord?.ownerId !== organisationId) {
     throw forbiddenError('Unauthorized to reject this quotation');
   }
+
+  assertNotTenderListing(quotation.listing);
 
   const result = await prisma.quotation.updateMany({
     where: { id, status: 'SUBMITTED' },
@@ -195,7 +335,8 @@ export const rejectQuotation = async (id, organisationId) => {
 // Withdraw quotation (Buyer action)
 export const withdrawQuotation = async (id, organisationId) => {
   const quotation = await prisma.quotation.findUnique({
-    where: { id }
+    where: { id },
+    include: { listing: true }
   });
 
   if (!quotation) throw notFoundError();
@@ -203,6 +344,8 @@ export const withdrawQuotation = async (id, organisationId) => {
   if (quotation.buyerId !== organisationId) {
     throw forbiddenError('Unauthorized to withdraw this quotation');
   }
+
+  assertNotTenderListing(quotation.listing);
 
   const result = await prisma.quotation.updateMany({
     where: { id, status: 'SUBMITTED' },

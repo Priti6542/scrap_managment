@@ -54,6 +54,7 @@ enum ListingStatus {
   COMPLETED
   EXPIRED
   CANCELLED
+  PAYMENT_PENDING
 }
 
 enum QuotationStatus {
@@ -79,12 +80,16 @@ enum BidStatus {
   WINNING
   WON
   LOST
+  CANCELLED
 }
 
 enum SaleStatus {
   ACCEPTED
   COMPLETED
   CANCELLED
+  PENDING_PAYMENT
+  PAYMENT_PROCESSING
+  REFUNDED
 }
 
 enum PaymentTerms {
@@ -121,6 +126,66 @@ enum NotificationType {
 
   INVENTORY_ADDED
   INVENTORY_UPDATED
+  WINNER_SELECTED
+  PAYMENT_PENDING
+  PAYMENT_SUCCESS
+  PAYMENT_FAILED
+  PAYMENT_EXPIRED
+  OWNERSHIP_TRANSFERRED
+  TENDER_PUBLISHED
+  TENDER_SUBMISSION_RECEIVED
+  TENDER_EVALUATION_STARTED
+  TENDER_AWARDED
+  TENDER_NOT_AWARDED
+  TENDER_CANCELLED
+}
+
+enum DeliveryStatus {
+  AWAITING_DISPATCH
+  IN_TRANSIT
+  DELIVERED
+}
+
+enum OwnershipStatus {
+  INDUSTRY_OWNED
+  TRANSFER_PENDING
+  DEALER_OWNED
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  SUCCESS
+  FAILED
+  EXPIRED
+  REFUNDED
+}
+
+enum TenderStatus {
+  DRAFT
+  SCHEDULED
+  OPEN
+  CLOSED
+  UNDER_EVALUATION
+  AWARDED
+  UNSUCCESSFUL
+  CANCELLED
+}
+
+enum TenderSubmissionStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  ELIGIBLE
+  DISQUALIFIED
+  SELECTED
+  NOT_SELECTED
+}
+
+enum TransferStatus {
+  PENDING
+  DISPATCHED
+  IN_TRANSIT
+  COMPLETED
 }
 
 
@@ -157,6 +222,11 @@ model Organisation {
   bids           Bid[]          @relation("Bidder")
   salesAsSeller  Sale[]         @relation("SaleSeller")
   salesAsBuyer   Sale[]         @relation("SaleBuyer")
+
+  // Tender relationships
+  tenders           Tender[]           @relation("TenderOwner")
+  tenderAwards      TenderAward[]      @relation("TenderAwardDealer")
+  tenderSubmissions TenderSubmission[] @relation("TenderSubmissionDealer")
 
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
@@ -218,6 +288,13 @@ model User {
 
   // Notifications
   notifications Notification[]
+
+  // Tenders
+  createdTenders                   Tender[]                   @relation("TenderCreatedBy")
+  awardedTenders                   TenderAward[]              @relation("TenderAwardedBy")
+  uploadedTenderDocuments          TenderDocument[]           @relation("TenderDocumentUploadedBy")
+  submittedTenderBids              TenderSubmission[]         @relation("TenderSubmissionBy")
+  uploadedTenderSubmissionDocs     TenderSubmissionDocument[] @relation("TenderSubmissionDocUploadedBy")
 
   createdAt DateTime @default(now())
 
@@ -354,6 +431,10 @@ model ScrapRecord {
   sourceSaleId String? @unique
   sourceSale   Sale? @relation("SaleSourceInventory", fields: [sourceSaleId], references: [id])
 
+  ownershipStatus     OwnershipStatus @default(INDUSTRY_OWNED)
+  sourceTenderAwardId String?         @unique
+  sourceTenderAward   TenderAward?    @relation("TenderAwardSourceInventory", fields: [sourceTenderAwardId], references: [id])
+
   createdByUserId String?
   createdByUser   User? @relation("ScrapCreatedBy", fields: [createdByUserId], references: [id])
 
@@ -361,12 +442,15 @@ model ScrapRecord {
 
   listings Listing[]
 
+  tenders Tender[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([ownerId, status])
   @@index([categoryId])
   @@index([sourceSaleId])
+  @@index([sourceTenderAwardId])
 }
 
 
@@ -624,6 +708,20 @@ model Sale {
 
   cancelledAt DateTime?
 
+  ownershipTransferredAt DateTime?
+
+  paymentExpiresAt DateTime?
+
+  deliveredAt DateTime?
+
+  deliveryNotes String?
+
+  deliveryStatus DeliveryStatus?
+
+  expectedDelivery DateTime?
+
+  payment Payment?
+
   // Inventory created from this sale
   sourceInventory ScrapRecord? @relation("SaleSourceInventory")
 
@@ -633,6 +731,7 @@ model Sale {
   @@index([sellerId, status])
   @@index([buyerId, status])
   @@index([completedAt])
+  @@index([status, paymentExpiresAt])
 }
 
 
@@ -685,4 +784,215 @@ model Notification {
   createdAt DateTime @default(now())
 
   @@index([userId, isRead, createdAt])
+}
+
+
+// =====================================================
+// PAYMENTS
+// =====================================================
+
+model Payment {
+  id String @id @default(uuid())
+
+  saleId String @unique
+  sale   Sale   @relation(fields: [saleId], references: [id])
+
+  gateway          String  @default("MANUAL")
+  gatewayOrderId   String? @unique
+  gatewayPaymentId String? @unique
+  gatewaySignature String?
+
+  amount           Decimal
+  currency         String   @default("INR")
+  commissionAmount Decimal?
+  netAmount        Decimal?
+
+  status PaymentStatus @default(PENDING)
+
+  idempotencyKey  String  @unique
+  gatewayResponse Json?
+  failureReason   String?
+
+  initiatedAt  DateTime  @default(now())
+  processingAt DateTime?
+  paidAt       DateTime?
+  failedAt     DateTime?
+  expiredAt    DateTime?
+  refundedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  confirmedByUserId String?
+  reference         String?
+
+  @@index([createdAt])
+  @@index([status])
+}
+
+
+// =====================================================
+// TENDERS
+// =====================================================
+
+model Tender {
+  id  String @id @default(uuid())
+  ref String @unique
+
+  ownerId String
+  owner   Organisation @relation("TenderOwner", fields: [ownerId], references: [id])
+
+  scrapRecordId String
+  scrapRecord   ScrapRecord @relation(fields: [scrapRecordId], references: [id])
+
+  title       String
+  description String?
+  terms       String?
+
+  quantityKg        Decimal
+  reservePricePerKg Decimal?
+  locationLabel     String?
+
+  opensAt  DateTime?
+  closesAt DateTime
+
+  status TenderStatus @default(DRAFT)
+
+  publishedAt         DateTime?
+  closedAt            DateTime?
+  evaluationStartedAt DateTime?
+  cancelledAt         DateTime?
+
+  createdByUserId String?
+  createdByUser   User?   @relation("TenderCreatedBy", fields: [createdByUserId], references: [id])
+
+  documents   TenderDocument[]
+  submissions TenderSubmission[]
+  award       TenderAward?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ownerId, status])
+  @@index([scrapRecordId])
+  @@index([status, closesAt])
+}
+
+
+model TenderDocument {
+  id String @id @default(uuid())
+
+  tenderId String
+  tender   Tender @relation(fields: [tenderId], references: [id], onDelete: Cascade)
+
+  originalName  String
+  storedName    String
+  mimeType      String
+  fileSizeBytes Int
+
+  uploadedByUserId String?
+  uploadedByUser   User?   @relation("TenderDocumentUploadedBy", fields: [uploadedByUserId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([tenderId])
+}
+
+
+model TenderSubmission {
+  id String @id @default(uuid())
+
+  tenderId String
+  tender   Tender @relation(fields: [tenderId], references: [id])
+
+  dealerId String
+  dealer   Organisation @relation("TenderSubmissionDealer", fields: [dealerId], references: [id])
+
+  pricePerKg   Decimal
+  totalValue   Decimal
+  note         String?
+  paymentTerms PaymentTerms?
+
+  status TenderSubmissionStatus @default(SUBMITTED)
+
+  submittedByUserId String?
+  submittedByUser   User?   @relation("TenderSubmissionBy", fields: [submittedByUserId], references: [id])
+
+  disqualificationReason String?
+  evaluationNote         String?
+
+  documents TenderSubmissionDocument[]
+  award     TenderAward?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenderId, dealerId])
+  @@index([dealerId])
+  @@index([tenderId, status])
+}
+
+
+model TenderSubmissionDocument {
+  id String @id @default(uuid())
+
+  submissionId String
+  submission   TenderSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  originalName  String
+  storedName    String
+  mimeType      String
+  fileSizeBytes Int
+
+  uploadedByUserId String?
+  uploadedByUser   User?   @relation("TenderSubmissionDocUploadedBy", fields: [uploadedByUserId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([submissionId])
+}
+
+
+model TenderAward {
+  id String @id @default(uuid())
+
+  tenderId String @unique
+  tender   Tender @relation(fields: [tenderId], references: [id])
+
+  submissionId String           @unique
+  submission   TenderSubmission @relation(fields: [submissionId], references: [id])
+
+  dealerId String
+  dealer   Organisation @relation("TenderAwardDealer", fields: [dealerId], references: [id])
+
+  finalPricePerKg Decimal
+  finalTotalValue Decimal
+  quantityKg      Decimal
+  selectionReason String?
+
+  awardedByUserId String?
+  awardedByUser   User?    @relation("TenderAwardedBy", fields: [awardedByUserId], references: [id])
+  awardedAt       DateTime @default(now())
+
+  paymentTerms    PaymentTerms?
+  paymentDeadline DateTime?
+  paymentStatus   PaymentStatus @default(PENDING)
+  paidAt          DateTime?
+
+  transferConfirmedBy String?
+  transferDate        DateTime?
+  transferNotes       String?
+  transferQtyKg       Decimal?
+  transferStatus      TransferStatus? @default(PENDING)
+
+  paymentConfirmedByUserId String?
+  paymentFailureReason     String?
+  paymentReference         String?
+
+  sourceInventory ScrapRecord? @relation("TenderAwardSourceInventory")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([dealerId])
 }

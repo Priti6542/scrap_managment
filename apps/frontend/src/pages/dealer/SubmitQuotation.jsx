@@ -1,6 +1,15 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Package, IndianRupee, Calendar, FileText, Loader2, ArrowLeft } from "lucide-react";
+import {
+  Package,
+  IndianRupee,
+  Calendar,
+  FileText,
+  Loader2,
+  ArrowLeft,
+  AlertCircle,
+  Lock,
+} from "lucide-react";
 import ApiService from "../../core/services/api.service";
 
 const SubmitQuotation = () => {
@@ -10,7 +19,10 @@ const SubmitQuotation = () => {
 
   const [listing, setListing] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [submitError, setSubmitError] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const [formData, setFormData] = useState({
     pricePerKg: "",
@@ -21,37 +33,53 @@ const SubmitQuotation = () => {
   });
 
   useEffect(() => {
-    if (listingId) {
-      loadListing();
-    } else {
-      alert("No listing ID provided");
-      navigate("/dealer/marketplace");
-    }
-  }, [listingId]);
+    let cancelled = false;
 
-  const loadListing = async () => {
-    setIsLoading(true);
-    try {
-      const response = await ApiService.getListingById(listingId);
+    Promise.resolve()
+      .then(() => {
+        if (cancelled) return null;
+        if (!listingId) {
+          setListing(null);
+          setLoadError("No listing ID was provided.");
+          setIsLoading(false);
+          return null;
+        }
+        setIsLoading(true);
+        setLoadError(null);
+        return ApiService.getListingById(listingId);
+      })
+      .then((response) => {
+        if (cancelled || !response) return;
+        if (response?.data?.success && response.data.data) {
+          const listingData = response.data.data;
+          setListing(listingData);
+          setFormData((prev) => ({
+            ...prev,
+            quantityKg: listingData.quantityKg,
+            pricePerKg: listingData.expectedPricePerKg || "",
+          }));
+        } else {
+          setListing(null);
+          setLoadError("Listing not found.");
+        }
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setListing(null);
+        setLoadError(
+          error.response?.data?.message || "Failed to load listing details."
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
 
-      if (response?.data?.success) {
-        const listingData = response.data.data;
-        setListing(listingData);
-        // Pre-fill quantity with listing quantity
-        setFormData((prev) => ({
-          ...prev,
-          quantityKg: listingData.quantityKg,
-          pricePerKg: listingData.expectedPricePerKg || "",
-        }));
-      }
-    } catch (error) {
-      console.error("Failed to load listing:", error);
-      alert("Failed to load listing details");
-      navigate("/dealer/marketplace");
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    return () => {
+      cancelled = true;
+    };
+  }, [listingId, reloadTick]);
+
+  const retryLoad = () => setReloadTick((t) => t + 1);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -69,9 +97,15 @@ const SubmitQuotation = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setSubmitError(null);
+
+    if (listing?.sellingMode === "TENDER") {
+      setSubmitError("TENDER listings do not accept standard quotations.");
+      return;
+    }
 
     if (!formData.pricePerKg || !formData.quantityKg) {
-      alert("Please fill in all required fields");
+      setSubmitError("Please fill in all required fields.");
       return;
     }
 
@@ -88,14 +122,13 @@ const SubmitQuotation = () => {
 
       const response = await ApiService.createQuotation(payload);
 
-
       if (response?.data?.success) {
-        alert("Quotation submitted successfully!");
         navigate("/dealer/quotations");
       }
     } catch (error) {
-      console.error("Failed to submit quotation:", error);
-      alert(error.response?.data?.message || "Failed to submit quotation. Please try again.");
+      setSubmitError(
+        error.response?.data?.message || "Failed to submit quotation. Please try again."
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -110,16 +143,68 @@ const SubmitQuotation = () => {
     );
   }
 
-  if (!listing) {
+  if (loadError || !listing) {
     return (
-      <div className="flex flex-col items-center justify-center h-screen bg-gray-50">
-        <p className="text-gray-600">Listing not found</p>
-        <button
-          onClick={() => navigate("/dealer/marketplace")}
-          className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg"
-        >
-          Back to Marketplace
-        </button>
+      <div className="flex flex-col items-center justify-center min-h-[60vh] bg-gray-50 p-6 text-center">
+        <AlertCircle className="w-10 h-10 text-rose-500 mb-3" />
+        <h2 className="text-lg font-bold text-gray-900 mb-1">Unable to Open Quotation Form</h2>
+        <p className="text-sm text-gray-600 max-w-md">{loadError || "Listing not found."}</p>
+        <div className="flex gap-3 mt-5">
+          {listingId && (
+            <button
+              type="button"
+              onClick={retryLoad}
+              className="px-4 py-2 text-sm font-medium border border-gray-300 bg-white text-gray-700 rounded-lg hover:bg-gray-50 cursor-pointer"
+            >
+              Retry
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => navigate("/dealer/marketplace")}
+            className="px-4 py-2 text-sm font-medium bg-blue-600 text-white rounded-lg hover:bg-blue-700 cursor-pointer"
+          >
+            Back to Marketplace
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (listing.sellingMode === "TENDER") {
+    return (
+      <div className="min-h-screen bg-gray-50 p-4 md:p-6">
+        <div className="max-w-xl mx-auto mt-10 bg-white rounded-xl border border-amber-200 shadow-sm p-6">
+          <div className="flex items-start gap-3">
+            <Lock className="w-6 h-6 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <h1 className="text-lg font-bold text-gray-900">
+                Tender Listings Require Sealed Tender Offers
+              </h1>
+              <p className="text-sm text-gray-600 mt-1.5">
+                This listing uses the <strong>TENDER</strong> selling mode and does not accept
+                standard quotations. Submit your confidential offer through the Sealed Tenders
+                workflow instead.
+              </p>
+              <div className="flex flex-wrap gap-3 mt-5">
+                <button
+                  type="button"
+                  onClick={() => navigate("/dealer/tenders")}
+                  className="px-4 py-2 text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg cursor-pointer"
+                >
+                  Go to Sealed Tenders
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate("/dealer/marketplace")}
+                  className="px-4 py-2 text-sm font-medium border border-gray-300 text-gray-700 hover:bg-gray-50 rounded-lg cursor-pointer"
+                >
+                  Back to Marketplace
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -350,6 +435,12 @@ const SubmitQuotation = () => {
               )}
 
               {/* Submit Button */}
+              {submitError && (
+                <p role="alert" className="p-3 text-sm rounded-lg bg-rose-50 text-rose-700 border border-rose-200">
+                  {submitError}
+                </p>
+              )}
+
               <div className="flex gap-3 pt-4">
                 <button
                   type="button"

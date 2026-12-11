@@ -1,129 +1,72 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertCircle,
   ChevronRight,
   Clock,
   Gavel,
-  IndianRupee,
+  Loader2,
+  Play,
+  Plus,
+  RefreshCw,
+  Square,
   Trophy,
-  TrendingUp,
   Users,
   X,
 } from "lucide-react";
-import {
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 
 import StatusBadge from "../../components/common/StatusBadge";
 import MaterialTable from "../../components/common/MaterialTable";
 import { auctionResultsColumns } from "../../configs/tables/auctionResultsTable.config";
-
-// --- Mock data ---
-// Replace with API calls once the auction endpoints are ready.
-// `endsInSec` / `durationSec` drive the countdown and the progress bar.
-const initialLots = [
-  {
-    id: "AUC-2291",
-    title: "Steel Turnings",
-    weight: "48 MT",
-    seller: "Bharat Steel Works",
-    highestBid: 1284000,
-    startingPrice: 1150000,
-    increment: 5000,
-    bidders: 14,
-    endsInSec: 6138,
-    durationSec: 13800,
-    bids: [
-      { bidder: "Shaikh Metals & Alloys", time: "12:41:08", amount: 1284000 },
-      { bidder: "Verma Recycling Pvt. Ltd.", time: "12:39:52", amount: 1279000 },
-      { bidder: "Metro Metals", time: "12:36:11", amount: 1272000 },
-      { bidder: "Green Loop Recyclers", time: "12:31:44", amount: 1265000 },
-      { bidder: "Shaikh Metals & Alloys", time: "12:28:03", amount: 1258000 },
-    ],
-  },
-  {
-    id: "AUC-2290",
-    title: "Copper Scrap (Millberry)",
-    weight: "12.5 MT",
-    seller: "Tata Precision Forgings",
-    highestBid: 761500,
-    startingPrice: 690000,
-    increment: 2500,
-    bidders: 22,
-    endsInSec: 1084,
-    durationSec: 2880,
-    bids: [
-      { bidder: "Sanjay Metals Pvt. Ltd.", time: "12:44:20", amount: 761500 },
-      { bidder: "National Scrap Corp", time: "12:40:02", amount: 759000 },
-      { bidder: "Verma Recycling Pvt. Ltd.", time: "12:35:47", amount: 754000 },
-    ],
-  },
-  {
-    id: "AUC-2289",
-    title: "Aluminium Extrusion 6063",
-    weight: "21.2 MT",
-    seller: "Ashok Auto Components",
-    highestBid: 402000,
-    startingPrice: 360000,
-    increment: 2000,
-    bidders: 9,
-    endsInSec: 14815,
-    durationSec: 39000,
-    bids: [
-      { bidder: "Metro Recyclers Pvt Ltd", time: "12:22:15", amount: 402000 },
-      { bidder: "Green Loop Recyclers", time: "12:18:40", amount: 398000 },
-    ],
-  },
-];
-
-const results = [
-  { id: "AUC-2284", title: "Brass Honey Scrap", weight: "6.8 MT", winner: "Sanjay Metals Pvt. Ltd.", reserve: 290000, final: 305000, closed: "24 Jul 2026", status: "Completed" },
-  { id: "AUC-2283", title: "E-Waste PCB Assorted", weight: "4.4 MT", winner: "Green Loop Recyclers", reserve: 520000, final: 546000, closed: "23 Jul 2026", status: "Completed" },
-  { id: "AUC-2282", title: "HDPE Plastic Regrind", weight: "33 MT", winner: "—", reserve: 160000, final: 145000, closed: "22 Jul 2026", status: "Rejected" },
-  { id: "AUC-2281", title: "Rubber Tyre Scrap", weight: "40 MT", winner: "National Scrap Corp", reserve: 105000, final: 112000, closed: "21 Jul 2026", status: "Completed" },
-  { id: "AUC-2280", title: "MS Steel HMS 1&2", weight: "45 MT", winner: "Metro Recyclers Pvt Ltd", reserve: 1680000, final: 1701000, closed: "19 Jul 2026", status: "Pending" },
-];
-
-const performanceData = [
-  { name: "Feb", lots: 8, realised: 42 },
-  { name: "Mar", lots: 11, realised: 55 },
-  { name: "Apr", lots: 9, realised: 48 },
-  { name: "May", lots: 14, realised: 68 },
-  { name: "Jun", lots: 12, realised: 74 },
-  { name: "Jul", lots: 16, realised: 89 },
-];
+import ApiService from "../../core/services/api.service";
+import { createListing, getListings } from "../../core/services/listing.service";
+import { getScraps } from "../../core/services/scrap.service";
 
 const inr = new Intl.NumberFormat("en-IN");
-const money = (value) => `₹${inr.format(value)}`;
+const money = (value) =>
+  value !== null && value !== undefined ? `₹${inr.format(Number(value))}` : "—";
 
-const formatHMS = (totalSeconds) => {
-  const s = Math.max(0, totalSeconds);
-  return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60]
-    .map((part) => String(part).padStart(2, "0"))
-    .join(":");
+const formatRemaining = (endsAt, nowMs) => {
+  if (!endsAt) return "—";
+  const diffSec = Math.max(0, Math.floor((new Date(endsAt).getTime() - nowMs) / 1000));
+  const hrs = Math.floor(diffSec / 3600);
+  const mins = Math.floor((diffSec % 3600) / 60);
+  const secs = diffSec % 60;
+  return [hrs, mins, secs].map((p) => String(p).padStart(2, "0")).join(":");
 };
 
-const nextValidBid = (lot) => lot.highestBid + lot.increment;
-
-// Recharts needs literal colour values, so the design tokens are referenced
-// as CSS variables instead of Tailwind utility classes.
-const chartTooltipStyle = {
-  backgroundColor: "var(--card)",
-  color: "var(--card-foreground)",
-  border: "1px solid var(--border)",
-  borderRadius: "8px",
-  fontSize: "12px",
+const formatDateTime = (iso) => {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 };
 
-const axisTick = { fill: "var(--muted-foreground)", fontSize: 10 };
+const STATUS_BADGE = {
+  SCHEDULED: { label: "Scheduled", variant: "info", pulse: false },
+  LIVE: { label: "Live Auction", variant: "danger", pulse: true },
+  EXTENDED: { label: "Extended", variant: "warning", pulse: true },
+  CLOSED_WITH_WINNER: { label: "Closed · Winner", variant: "success", pulse: false },
+  CLOSED_NO_WINNER: { label: "Closed · No Winner", variant: "warning", pulse: false },
+  CANCELLED: { label: "Cancelled", variant: "neutral", pulse: false },
+};
 
-// --- Reusable building blocks ---
+const TABS = ["Active & Scheduled", "Results"];
+
+const EMPTY_CREATE_FORM = {
+  sourceMode: "listing", // "listing" | "scrap"
+  listingId: "",
+  scrapRecordId: "",
+  quantityKg: "",
+  startsAt: "",
+  endsAt: "",
+  startingPricePerKg: "",
+  reservePricePerKg: "",
+  minIncrement: "1",
+};
 
 const Panel = ({ className = "", children }) => (
   <div className={`rounded-xl border shadow-sm bg-card border-border ${className}`}>
@@ -131,7 +74,7 @@ const Panel = ({ className = "", children }) => (
   </div>
 );
 
-const StatCard = ({ title, value, icon: Icon, iconClass, change, isPositive, note }) => (
+const StatCard = ({ title, value, icon: Icon, iconClass, note }) => (
   <Panel className="p-4 transition-shadow md:p-5 hover:shadow-md">
     <div className="flex items-start justify-between gap-3 mb-3">
       <h3 className="text-sm font-medium text-muted-foreground">{title}</h3>
@@ -141,19 +84,8 @@ const StatCard = ({ title, value, icon: Icon, iconClass, change, isPositive, not
         </div>
       )}
     </div>
-
     <p className="text-2xl font-bold text-card-foreground md:text-3xl">{value}</p>
-
-    {(change || note) && (
-      <p className="flex items-center gap-1.5 mt-2 text-xs">
-        {change && (
-          <span className={`font-semibold ${isPositive ? "text-success" : "text-destructive"}`}>
-            {isPositive ? "↗" : "↘"} {change}
-          </span>
-        )}
-        {note && <span className="text-muted-foreground">{note}</span>}
-      </p>
-    )}
+    {note && <p className="mt-2 text-xs text-muted-foreground">{note}</p>}
   </Panel>
 );
 
@@ -164,148 +96,391 @@ const Field = ({ label, value }) => (
   </div>
 );
 
-const BidHighlight = ({ lot, remaining, showNextBid = false }) => (
-  <div className="p-3 rounded-lg bg-primary/10">
-    <p className="text-xs font-medium text-primary">Current highest bid</p>
-    <p className="text-xl font-bold text-primary md:text-2xl">{money(lot.highestBid)}</p>
-    {showNextBid && (
-      <p className="mt-1 text-xs text-muted-foreground">
-        Next valid bid {money(nextValidBid(lot))} · Ends in {formatHMS(remaining)}
-      </p>
-    )}
-  </div>
-);
-
-const AuctionCard = ({ lot, remaining, onEnter }) => {
-  const closed = remaining <= 0;
-  const progress = Math.min(100, ((lot.durationSec - remaining) / lot.durationSec) * 100);
-
-  return (
-    <Panel className="flex flex-col gap-4 p-4 transition-shadow md:p-5 hover:shadow-md">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-base font-bold text-card-foreground truncate">{lot.title}</h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {lot.id} · {lot.weight}
-          </p>
-        </div>
-        <StatusBadge
-          label={closed ? "Closed" : "Live Auction"}
-          variant={closed ? "neutral" : "danger"}
-          pulse={!closed}
-        />
-      </div>
-
-      <BidHighlight lot={lot} remaining={remaining} />
-
-      <div className="grid grid-cols-2 gap-x-4 gap-y-3">
-        <Field label="Starting price" value={money(lot.startingPrice)} />
-        <Field label="Bid increment" value={money(lot.increment)} />
-        <Field label="Total bidders" value={lot.bidders} />
-        <Field label="Seller" value={lot.seller} />
-      </div>
-
-      <div>
-        <p
-          className={`flex items-center gap-1.5 mb-2 text-xs font-semibold ${
-            closed ? "text-muted-foreground" : "text-destructive"
-          }`}
-        >
-          <Clock className="w-3.5 h-3.5" />
-          {closed ? "Auction closed" : `Ends in ${formatHMS(remaining)}`}
-        </p>
-        <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-primary" style={{ width: `${progress}%` }} />
-        </div>
-      </div>
-
-      <button
-        type="button"
-        onClick={onEnter}
-        disabled={closed}
-        className="w-full px-4 py-2.5 text-sm font-semibold rounded-lg transition-opacity bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        {closed ? "Auction closed" : "Enter live auction"}
-      </button>
-    </Panel>
-  );
-};
-
-const TABS = ["Live auctions", "Results", "Performance"];
-
 const IndustryAuctions = () => {
-  const [lots, setLots] = useState(initialLots);
-  const [tab, setTab] = useState(TABS[0]);
-  const [openId, setOpenId] = useState(null);
-  const [bidInput, setBidInput] = useState("");
-  const [bidError, setBidError] = useState("");
-  const [elapsed, setElapsed] = useState(0);
+  const [auctions, setAuctions] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [actionError, setActionError] = useState(null);
+  const [actionSuccess, setActionSuccess] = useState(null);
+  const [busyAuctionId, setBusyAuctionId] = useState(null);
 
-  // Single ticker drives every countdown and progress bar on the page.
+  const [tab, setTab] = useState(TABS[0]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Bid detail drawer state
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [selectedAuction, setSelectedAuction] = useState(null);
+
+  // Create auction modal state
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [createForm, setCreateForm] = useState(EMPTY_CREATE_FORM);
+  const [eligibleListings, setEligibleListings] = useState([]);
+  const [eligibleScraps, setEligibleScraps] = useState([]);
+  const [createMetaLoading, setCreateMetaLoading] = useState(false);
+  const [createSubmitting, setCreateSubmitting] = useState(false);
+  const [createError, setCreateError] = useState(null);
+
   useEffect(() => {
-    const timer = setInterval(() => setElapsed((value) => value + 1), 1000);
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
 
-  const remainingFor = (lot) => Math.max(0, lot.endsInSec - elapsed);
+  const [refreshTick, setRefreshTick] = useState(0);
 
-  const openLot = useMemo(
-    () => lots.find((lot) => lot.id === openId) ?? null,
-    [lots, openId]
-  );
-
-  const openDrawer = (lot) => {
-    setOpenId(lot.id);
-    setBidInput(String(nextValidBid(lot)));
-    setBidError("");
-  };
-
-  const closeDrawer = () => setOpenId(null);
+  const fetchAuctions = useCallback(() => {
+    setRefreshTick((t) => t + 1);
+  }, []);
 
   useEffect(() => {
-    if (!openId) return undefined;
-    const onKeyDown = (event) => event.key === "Escape" && closeDrawer();
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => {
+        if (cancelled) return null;
+        setIsLoading(true);
+        setError(null);
+        return ApiService.getAuctions({ mine: true });
+      })
+      .then((res) => {
+        if (cancelled || !res) return;
+        if (res?.data?.success && Array.isArray(res.data.data)) {
+          setAuctions(res.data.data);
+        } else {
+          setAuctions([]);
+          setError("Unexpected response from auctions API.");
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error("Failed to fetch industry auctions:", err);
+        setAuctions([]);
+        setError(err.response?.data?.message || "Failed to load your auctions.");
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshTick]);
+
+  const openBidDrawer = async (auction) => {
+    setSelectedAuction(auction);
+    setDetailLoading(true);
+    try {
+      const res = await ApiService.getAuctionById(auction.id);
+      if (res?.data?.success && res.data.data) {
+        setSelectedAuction(res.data.data);
+      }
+    } catch (err) {
+      setActionError(err.response?.data?.message || "Failed to load auction bid history.");
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const closeBidDrawer = () => setSelectedAuction(null);
+
+  useEffect(() => {
+    if (!selectedAuction) return undefined;
+    const onKeyDown = (event) => event.key === "Escape" && closeBidDrawer();
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [openId]);
+  }, [selectedAuction]);
 
-  const placeBid = () => {
-    const amount = Number(bidInput);
-    const minimum = nextValidBid(openLot);
+  const handleStartAuction = async (auctionId) => {
+    setBusyAuctionId(auctionId);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const res = await ApiService.startAuction(auctionId);
+      if (res?.data?.success) {
+        setActionSuccess("Auction started and published for bidding.");
+        await fetchAuctions();
+      }
+    } catch (err) {
+      setActionError(err.response?.data?.message || "Failed to start auction.");
+    } finally {
+      setBusyAuctionId(null);
+    }
+  };
 
-    if (!Number.isFinite(amount) || amount < minimum) {
-      setBidError(`Enter ${money(minimum)} or more.`);
+  const handleCloseAuction = async (auctionId) => {
+    setBusyAuctionId(auctionId);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const res = await ApiService.closeAuction(auctionId);
+      if (res?.data?.success) {
+        const closed = res.data.data;
+        setActionSuccess(
+          closed?.status === "CLOSED_WITH_WINNER"
+            ? "Auction closed with winner and sale created."
+            : "Auction closed without winner."
+        );
+        await fetchAuctions();
+        if (selectedAuction?.id === auctionId) {
+          closeBidDrawer();
+        }
+      }
+    } catch (err) {
+      setActionError(err.response?.data?.message || "Failed to close auction.");
+    } finally {
+      setBusyAuctionId(null);
+    }
+  };
+
+  const handleCancelAuction = async (auctionId) => {
+    if (
+      !window.confirm(
+        "Cancel this scheduled auction? Cancelling will cancel its listing and release the reserved scrap quantity back to available inventory."
+      )
+    ) {
+      return;
+    }
+    setBusyAuctionId(auctionId);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const res = await ApiService.cancelAuction(auctionId);
+      if (res?.data?.success) {
+        setActionSuccess("Scheduled auction cancelled and reserved inventory released.");
+        await fetchAuctions();
+        Promise.all([
+          getListings({ mine: true, sellingMode: "AUCTION", limit: 100 }),
+          getScraps(),
+        ])
+          .then(([listingsRes, scrapsRes]) => {
+            if (Array.isArray(listingsRes?.data)) {
+              setEligibleListings(
+                listingsRes.data.filter(
+                  (l) => l.status === "DRAFT" || l.status === "PUBLISHED"
+                )
+              );
+            }
+            if (Array.isArray(scrapsRes?.data)) {
+              setEligibleScraps(
+                scrapsRes.data.filter((s) => Number(s.availableQuantityKg || 0) > 0)
+              );
+            }
+          })
+          .catch(() => {});
+        if (selectedAuction?.id === auctionId) {
+          closeBidDrawer();
+        }
+      }
+    } catch (err) {
+      setActionError(err.response?.data?.message || "Failed to cancel auction.");
+    } finally {
+      setBusyAuctionId(null);
+    }
+  };
+
+  const openCreateModal = async () => {
+    setShowCreateModal(true);
+    setCreateError(null);
+    setCreateMetaLoading(true);
+    const defaultStart = new Date(Date.now() + 5 * 60 * 1000).toISOString().slice(0, 16);
+    const defaultEnd = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 16);
+
+    try {
+      const existingAuctionListingIds = new Set(auctions.map((a) => a.listingId));
+      const [listingsRes, scrapsRes] = await Promise.all([
+        getListings({ mine: true, sellingMode: "AUCTION", limit: 100 }),
+        getScraps(),
+      ]);
+
+      const unauctionedListings = (listingsRes?.data || []).filter(
+        (l) =>
+          !existingAuctionListingIds.has(l.id) &&
+          (l.status === "DRAFT" || l.status === "PUBLISHED")
+      );
+      const availableScraps = (scrapsRes?.data || []).filter(
+        (s) => Number(s.availableQuantityKg || 0) > 0
+      );
+
+      setEligibleListings(unauctionedListings);
+      setEligibleScraps(availableScraps);
+      setCreateForm({
+        ...EMPTY_CREATE_FORM,
+        sourceMode: unauctionedListings.length > 0 ? "listing" : "scrap",
+        listingId: unauctionedListings[0]?.id || "",
+        scrapRecordId: availableScraps[0]?.id || "",
+        startsAt: defaultStart,
+        endsAt: defaultEnd,
+      });
+    } catch (err) {
+      setCreateError(err.response?.data?.message || "Failed to load eligible listings or scrap.");
+    } finally {
+      setCreateMetaLoading(false);
+    }
+  };
+
+  const handleCreateSubmit = async (e) => {
+    e.preventDefault();
+    setCreateError(null);
+
+    const startsAt = new Date(createForm.startsAt);
+    const endsAt = new Date(createForm.endsAt);
+    const startingPricePerKg = Number(createForm.startingPricePerKg);
+    const minIncrement = Number(createForm.minIncrement);
+    const reservePricePerKg =
+      createForm.reservePricePerKg !== "" ? Number(createForm.reservePricePerKg) : null;
+
+    if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) {
+      setCreateError("Please enter valid start and end timestamps.");
+      return;
+    }
+    if (endsAt <= new Date()) {
+      setCreateError("Auction end time must be in the future.");
+      return;
+    }
+    if (endsAt <= startsAt) {
+      setCreateError("Auction end time must be after start time.");
+      return;
+    }
+    if (!Number.isFinite(startingPricePerKg) || startingPricePerKg <= 0) {
+      setCreateError("Starting price per kg must be greater than 0.");
+      return;
+    }
+    if (!Number.isFinite(minIncrement) || minIncrement <= 0) {
+      setCreateError("Minimum increment must be greater than 0.");
+      return;
+    }
+    if (
+      reservePricePerKg !== null &&
+      (!Number.isFinite(reservePricePerKg) || reservePricePerKg < startingPricePerKg)
+    ) {
+      setCreateError("Reserve price must be greater than or equal to starting price.");
       return;
     }
 
-    const time = new Date().toLocaleTimeString("en-GB", { hour12: false });
+    setCreateSubmitting(true);
+    try {
+      let targetListingId = createForm.listingId;
 
-    setLots((current) =>
-      current.map((lot) =>
-        lot.id !== openLot.id
-          ? lot
-          : {
-              ...lot,
-              highestBid: amount,
-              bidders: lot.bidders + 1,
-              bids: [{ bidder: "Your organisation", time, amount }, ...lot.bids],
-            }
-      )
-    );
-    setBidError("");
+      if (createForm.sourceMode === "scrap") {
+        const scrap = eligibleScraps.find((s) => s.id === createForm.scrapRecordId);
+        const qty = Number(createForm.quantityKg);
+        if (!scrap) {
+          setCreateError("Please select a scrap record.");
+          setCreateSubmitting(false);
+          return;
+        }
+        if (!Number.isFinite(qty) || qty <= 0 || qty > Number(scrap.availableQuantityKg)) {
+          setCreateError(
+            `Quantity must be between 1 and ${scrap.availableQuantityKg} kg available.`
+          );
+          setCreateSubmitting(false);
+          return;
+        }
+        const listingRes = await createListing({
+          scrapRecordId: scrap.id,
+          sellingMode: "AUCTION",
+          quantityKg: qty,
+          expectedPricePerKg: startingPricePerKg,
+          closesAt: endsAt.toISOString(),
+        });
+        targetListingId = listingRes?.data?.id;
+      }
+
+      if (!targetListingId) {
+        setCreateError("Please select an eligible AUCTION listing.");
+        setCreateSubmitting(false);
+        return;
+      }
+
+      const payload = {
+        listingId: targetListingId,
+        startsAt: startsAt.toISOString(),
+        endsAt: endsAt.toISOString(),
+        startingPricePerKg,
+        minIncrement,
+        ...(reservePricePerKg !== null ? { reservePricePerKg } : {}),
+      };
+
+      const aucRes = await ApiService.createAuction(payload);
+      if (aucRes?.data?.success) {
+        setShowCreateModal(false);
+        setActionSuccess("Auction scheduled successfully.");
+        await fetchAuctions();
+      }
+    } catch (err) {
+      setCreateError(err.response?.data?.message || "Failed to create auction.");
+    } finally {
+      setCreateSubmitting(false);
+    }
   };
 
-  const stats = [
-    { title: "Live Auctions", value: lots.filter((lot) => remainingFor(lot) > 0).length, icon: Gavel, iconClass: "bg-destructive/10 text-destructive", note: "2 closing in 1 hr" },
-    { title: "Total Bidders", value: lots.reduce((sum, lot) => sum + lot.bidders, 0), icon: Users, iconClass: "bg-info/10 text-info", change: "+18", isPositive: true },
-    { title: "Highest Bid Today", value: "₹12.84 L", icon: TrendingUp, iconClass: "bg-success/10 text-success", change: "+11.6%", isPositive: true },
-    { title: "Lots Won", value: 27, icon: Trophy, iconClass: "bg-warning/10 text-warning", change: "+4", isPositive: true },
-  ];
+  const activeLots = useMemo(
+    () => auctions.filter((a) => ["SCHEDULED", "LIVE", "EXTENDED"].includes(a.status)),
+    [auctions]
+  );
 
-  const performanceStats = [
-    { title: "Realisation vs reserve", value: "+8.4%", icon: IndianRupee, iconClass: "bg-success/10 text-success", change: "+1.2%", isPositive: true },
-    { title: "Sell-through rate", value: "82%", icon: Gavel, iconClass: "bg-primary/10 text-primary", change: "+5%", isPositive: true },
-    { title: "Avg. bidders per lot", value: "11.3", icon: Users, iconClass: "bg-info/10 text-info", change: "-0.4", isPositive: false },
+  const closedRows = useMemo(
+    () =>
+      auctions
+        .filter((a) => ["CLOSED_WITH_WINNER", "CLOSED_NO_WINNER", "CANCELLED"].includes(a.status))
+        .map((a) => ({
+          id: a.id,
+          shortId: `AUC-${String(a.id).slice(0, 6).toUpperCase()}`,
+          title:
+            a.listing?.scrapRecord?.description ||
+            a.listing?.scrapRecord?.category?.name ||
+            "Scrap Lot",
+          quantityLabel: `${Number(a.listing?.quantityKg || 0).toLocaleString("en-IN")} kg`,
+          winner: a.winningBid?.bidder?.companyName || "No winner",
+          reservePricePerKg:
+            a.reservePricePerKg !== null && a.reservePricePerKg !== undefined
+              ? Number(a.reservePricePerKg)
+              : null,
+          finalPricePerKg:
+            a.winningBid?.pricePerKg !== undefined && a.winningBid?.pricePerKg !== null
+              ? Number(a.winningBid.pricePerKg)
+              : a.currentHighestBid?.pricePerKg !== undefined &&
+                a.currentHighestBid?.pricePerKg !== null
+              ? Number(a.currentHighestBid.pricePerKg)
+              : null,
+          closedLabel: formatDateTime(a.closedAt),
+          status: a.status,
+        })),
+    [auctions]
+  );
+
+  const liveCount = auctions.filter((a) => a.status === "LIVE" || a.status === "EXTENDED").length;
+  const scheduledCount = auctions.filter((a) => a.status === "SCHEDULED").length;
+  const totalBidders = auctions.reduce((sum, a) => sum + Number(a.bidderCount ?? 0), 0);
+  const wonCount = auctions.filter((a) => a.status === "CLOSED_WITH_WINNER").length;
+
+  const stats = [
+    {
+      title: "Live Auctions",
+      value: liveCount,
+      icon: Gavel,
+      iconClass: "bg-destructive/10 text-destructive",
+      note: `${scheduledCount} scheduled`,
+    },
+    {
+      title: "Participating Bidders",
+      value: totalBidders,
+      icon: Users,
+      iconClass: "bg-info/10 text-info",
+      note: "Distinct organisations",
+    },
+    {
+      title: "Scheduled Lots",
+      value: scheduledCount,
+      icon: Clock,
+      iconClass: "bg-warning/10 text-warning",
+      note: "Ready to start",
+    },
+    {
+      title: "Closed With Winner",
+      value: wonCount,
+      icon: Trophy,
+      iconClass: "bg-success/10 text-success",
+      note: `${closedRows.length} total closed`,
+    },
   ];
 
   return (
@@ -322,22 +497,25 @@ const IndustryAuctions = () => {
         <div>
           <h1 className="text-xl font-bold text-foreground md:text-2xl">Auctions</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Real-time bidding across all verified industrial scrap lots.
+            Manage your scheduled, live, and settled scrap auctions.
           </p>
         </div>
 
-        <div className="flex flex-col gap-3 sm:flex-row">
+        <div className="flex flex-wrap gap-3">
           <button
             type="button"
-            onClick={() => setTab("Results")}
-            className="px-4 py-2 text-sm font-semibold rounded-lg border shadow-sm transition-colors bg-secondary text-secondary-foreground border-border hover:bg-accent hover:text-accent-foreground"
+            onClick={fetchAuctions}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg border shadow-sm transition-colors bg-secondary text-secondary-foreground border-border hover:bg-accent hover:text-accent-foreground cursor-pointer"
           >
-            Auction history
+            <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
+            Refresh
           </button>
           <button
             type="button"
-            className="px-4 py-2 text-sm font-semibold rounded-lg shadow-sm transition-opacity bg-primary text-primary-foreground hover:opacity-90"
+            onClick={openCreateModal}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg shadow-sm transition-opacity bg-primary text-primary-foreground hover:opacity-90 cursor-pointer"
           >
+            <Plus className="w-4 h-4" />
             Create auction
           </button>
         </div>
@@ -350,6 +528,30 @@ const IndustryAuctions = () => {
         ))}
       </div>
 
+      {actionError && (
+        <div
+          role="alert"
+          className="mb-4 flex items-center justify-between gap-3 p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-sm"
+        >
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError(null)} className="text-xs font-semibold underline cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {actionSuccess && (
+        <div
+          role="status"
+          className="mb-4 flex items-center justify-between gap-3 p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm"
+        >
+          <span>{actionSuccess}</span>
+          <button type="button" onClick={() => setActionSuccess(null)} className="text-xs font-semibold underline cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Tabs */}
       <div className="flex gap-1 p-1 mb-6 overflow-x-auto rounded-lg w-fit max-w-full bg-muted">
         {TABS.map((label) => (
@@ -357,7 +559,7 @@ const IndustryAuctions = () => {
             key={label}
             type="button"
             onClick={() => setTab(label)}
-            className={`px-4 py-2 text-sm font-semibold rounded-md whitespace-nowrap transition-colors ${
+            className={`px-4 py-2 text-sm font-semibold rounded-md whitespace-nowrap transition-colors cursor-pointer ${
               tab === label
                 ? "bg-card text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
@@ -368,196 +570,488 @@ const IndustryAuctions = () => {
         ))}
       </div>
 
-      {tab === "Live auctions" && (
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
-          {lots.map((lot) => (
-            <AuctionCard
-              key={lot.id}
-              lot={lot}
-              remaining={remainingFor(lot)}
-              onEnter={() => openDrawer(lot)}
-            />
-          ))}
-        </div>
-      )}
+      {isLoading ? (
+        <Panel className="flex flex-col items-center justify-center py-16 text-center">
+          <Loader2 className="w-8 h-8 text-primary animate-spin mb-3" />
+          <p className="text-sm font-medium text-muted-foreground">Loading your auctions...</p>
+        </Panel>
+      ) : error ? (
+        <Panel className="flex flex-col items-center justify-center py-14 px-6 text-center">
+          <AlertCircle className="w-8 h-8 text-destructive mb-3" />
+          <p className="text-sm font-semibold text-foreground">{error}</p>
+          <button
+            type="button"
+            onClick={fetchAuctions}
+            className="mt-4 px-4 py-2 text-xs font-semibold rounded-lg bg-primary text-primary-foreground cursor-pointer"
+          >
+            Retry
+          </button>
+        </Panel>
+      ) : tab === "Active & Scheduled" ? (
+        activeLots.length === 0 ? (
+          <Panel className="flex flex-col items-center justify-center py-16 px-6 text-center">
+            <Gavel className="w-10 h-10 text-muted-foreground mb-3" />
+            <h2 className="text-base font-bold text-card-foreground">No active or scheduled auctions</h2>
+            <p className="mt-1 text-xs text-muted-foreground max-w-md">
+              Create an auction from an eligible scrap listing to start accepting competitive dealer and buyer bids.
+            </p>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="mt-4 inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-primary text-primary-foreground cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Create auction
+            </button>
+          </Panel>
+        ) : (
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
+            {activeLots.map((auc) => {
+              const scrap = auc.listing?.scrapRecord || {};
+              const title = scrap.description || scrap.category?.name || "Scrap Lot";
+              const qtyKg = Number(auc.listing?.quantityKg || 0);
+              const badge = STATUS_BADGE[auc.status] || {
+                label: auc.status,
+                variant: "neutral",
+                pulse: false,
+              };
+              const isBusy = busyAuctionId === auc.id;
+              const isScheduled = auc.status === "SCHEDULED";
+              const isLive = auc.status === "LIVE" || auc.status === "EXTENDED";
+              const isExpired = new Date(auc.endsAt).getTime() <= nowMs;
 
-      {tab === "Results" && (
+              return (
+                <Panel key={auc.id} className="flex flex-col gap-4 p-4 md:p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="text-base font-bold text-card-foreground truncate">{title}</h3>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        AUC-{String(auc.id).slice(0, 6).toUpperCase()} · {qtyKg.toLocaleString("en-IN")} kg
+                      </p>
+                    </div>
+                    <StatusBadge label={badge.label} variant={badge.variant} pulse={badge.pulse} />
+                  </div>
+
+                  <div className="p-3 rounded-lg bg-primary/10">
+                    <p className="text-xs font-medium text-primary">
+                      {auc.currentHighestBid ? "Current highest bid" : "Starting price"}
+                    </p>
+                    <p className="text-xl font-bold text-primary md:text-2xl">
+                      {money(
+                        auc.currentHighestBid?.pricePerKg ?? auc.startingPricePerKg
+                      )}
+                      /kg
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Min increment {money(auc.minIncrement)}/kg · Reserve{" "}
+                      {auc.reservePricePerKg ? `${money(auc.reservePricePerKg)}/kg` : "None"}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+                    <Field label="Starting price" value={`${money(auc.startingPricePerKg)}/kg`} />
+                    <Field label="Distinct bidders" value={auc.bidderCount ?? 0} />
+                    <Field label="Total bids" value={auc.bidCount ?? 0} />
+                    <Field
+                      label={isExpired ? "Ended at" : "Ends in"}
+                      value={
+                        isExpired
+                          ? formatDateTime(auc.endsAt)
+                          : formatRemaining(auc.endsAt, nowMs)
+                      }
+                    />
+                  </div>
+
+                  {isScheduled && isExpired && (
+                    <p
+                      role="note"
+                      className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+                    >
+                      Auction expired — cannot start. Cancel this auction to release reserved inventory.
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap gap-2 mt-auto pt-2 border-t border-border">
+                    {isScheduled && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isBusy || isExpired}
+                          title={
+                            isExpired
+                              ? "Auction expired — cannot start. Cancel this auction to release reserved inventory."
+                              : "Start scheduled auction"
+                          }
+                          onClick={() => handleStartAuction(auc.id)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          <Play className="w-3.5 h-3.5" />
+                          {isBusy ? "Starting..." : "Start auction"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleCancelAuction(auc.id)}
+                          className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          {isBusy ? "Cancelling..." : "Cancel auction"}
+                        </button>
+                      </>
+                    )}
+
+                    {isLive && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleCloseAuction(auc.id)}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-destructive text-white hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Square className="w-3.5 h-3.5" />
+                        {isBusy ? "Closing..." : "Close auction"}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => openBidDrawer(auc)}
+                      className="px-3 py-2 text-xs font-semibold rounded-lg border border-border bg-secondary text-secondary-foreground hover:bg-accent cursor-pointer"
+                    >
+                      View bids ({auc.bidCount ?? 0})
+                    </button>
+                  </div>
+                </Panel>
+              );
+            })}
+          </div>
+        )
+      ) : (
         <Panel className="overflow-hidden">
           <div className="p-4 md:px-6">
             <h2 className="text-base font-bold text-card-foreground">Closed auctions</h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Settled lots with winning bidder and final realised value.
+              Settled and closed lots with verified backend status.
             </p>
           </div>
-
           <div className="border-t border-border">
             <MaterialTable
               columns={auctionResultsColumns}
-              data={results}
+              data={closedRows}
               getRowId={(row) => row.id}
             />
           </div>
         </Panel>
       )}
 
-      {tab === "Performance" && (
-        <div className="flex flex-col gap-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {performanceStats.map((stat) => (
-              <StatCard key={stat.title} {...stat} />
-            ))}
-          </div>
-
-          <Panel className="p-4 md:p-6">
-            <div className="mb-4">
-              <h2 className="text-base font-bold text-card-foreground">Auction performance</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Lots closed and realised value (₹ Lakhs) by month.
-              </p>
-            </div>
-
-            <div className="h-[280px] md:h-[320px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={performanceData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={axisTick} dy={10} />
-                  <YAxis yAxisId="left" axisLine={false} tickLine={false} tick={axisTick} width={40} />
-                  <YAxis
-                    yAxisId="right"
-                    orientation="right"
-                    axisLine={false}
-                    tickLine={false}
-                    tick={axisTick}
-                    tickFormatter={(value) => `₹${value}L`}
-                    width={50}
-                  />
-                  <Tooltip contentStyle={chartTooltipStyle} cursor={{ fill: "var(--muted)" }} />
-                  <Bar
-                    yAxisId="left"
-                    dataKey="lots"
-                    name="Lots closed"
-                    fill="var(--chart-1)"
-                    radius={[4, 4, 0, 0]}
-                    maxBarSize={28}
-                  />
-                  <Line
-                    yAxisId="right"
-                    type="monotone"
-                    dataKey="realised"
-                    name="Realised (₹ L)"
-                    stroke="var(--chart-3)"
-                    strokeWidth={3}
-                    dot={{ r: 4 }}
-                  />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-          </Panel>
-        </div>
-      )}
-
-      {/* Live auction drawer */}
-      {openLot && (
+      {/* Seller Bid History Drawer */}
+      {selectedAuction && (
         <div className="fixed inset-0 z-[60] flex justify-end">
           <div
             className="absolute inset-0 bg-foreground/40"
-            onClick={closeDrawer}
+            onClick={closeBidDrawer}
             aria-hidden="true"
           />
-
           <aside
             role="dialog"
             aria-modal="true"
-            aria-label={`${openLot.title} live auction`}
+            aria-label="Auction bid details"
             className="relative flex flex-col w-full h-full overflow-y-auto shadow-xl bg-card sm:max-w-md"
           >
-            <div className="flex items-start justify-between gap-3 p-5">
+            <div className="flex items-start justify-between gap-3 p-5 border-b border-border">
               <div className="min-w-0">
                 <h2 className="text-lg font-bold text-card-foreground truncate">
-                  {openLot.title}
+                  {selectedAuction.listing?.scrapRecord?.description || "Auction Lot"}
                 </h2>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {openLot.id} · {openLot.weight} · {openLot.seller}
+                  AUC-{String(selectedAuction.id).slice(0, 6).toUpperCase()} ·{" "}
+                  {Number(selectedAuction.listing?.quantityKg || 0).toLocaleString("en-IN")} kg
                 </p>
               </div>
-
               <button
                 type="button"
-                onClick={closeDrawer}
+                onClick={closeBidDrawer}
                 aria-label="Close auction panel"
-                className="flex flex-shrink-0 items-center justify-center w-8 h-8 rounded-lg transition-opacity bg-primary text-primary-foreground hover:opacity-90"
+                className="flex items-center justify-center w-8 h-8 rounded-lg bg-secondary text-secondary-foreground cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex flex-col gap-5 px-5 pb-6">
-              <BidHighlight lot={openLot} remaining={remainingFor(openLot)} showNextBid />
-
-              <div>
-                <label
-                  htmlFor="bid-amount"
-                  className="block mb-2 text-sm font-semibold text-card-foreground"
-                >
-                  Your bid (₹)
-                </label>
-                <input
-                  id="bid-amount"
-                  type="number"
-                  inputMode="numeric"
-                  min={nextValidBid(openLot)}
-                  step={openLot.increment}
-                  value={bidInput}
-                  onChange={(event) => setBidInput(event.target.value)}
-                  className="w-full px-4 py-2.5 text-sm rounded-lg border outline-none bg-surface-muted border-input text-foreground focus:ring-2 focus:ring-ring"
-                />
-                {bidError && (
-                  <p className="p-2 mt-2 text-xs rounded-lg bg-destructive/10 text-destructive">
-                    {bidError}
-                  </p>
-                )}
+            <div className="flex flex-col gap-5 p-5">
+              <div className="p-3 rounded-lg bg-primary/10">
+                <p className="text-xs font-medium text-primary">Highest bid</p>
+                <p className="text-xl font-bold text-primary">
+                  {selectedAuction.currentHighestBid
+                    ? `${money(selectedAuction.currentHighestBid.pricePerKg)}/kg`
+                    : "No bids placed"}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {selectedAuction.bidderCount ?? 0} distinct bidders · {selectedAuction.bidCount ?? 0} bids
+                </p>
               </div>
-
-              <button
-                type="button"
-                onClick={placeBid}
-                disabled={remainingFor(openLot) <= 0}
-                className="w-full px-4 py-2.5 text-sm font-semibold rounded-lg transition-opacity bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {remainingFor(openLot) <= 0 ? "Auction closed" : "Place bid"}
-              </button>
 
               <div>
                 <h3 className="mb-2 text-sm font-bold text-card-foreground">Bid history</h3>
-
-                <div className="rounded-lg border border-border">
-                  {openLot.bids.map((bid, index) => (
-                    <div
-                      key={`${bid.time}-${bid.amount}`}
-                      className="flex items-center justify-between gap-3 px-3 py-2.5 border-b border-border last:border-b-0"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-card-foreground truncate">
-                          {bid.bidder}
-                        </p>
-                        <p className="text-xs text-muted-foreground">{bid.time}</p>
+                {detailLoading ? (
+                  <div className="flex items-center gap-2 py-6 text-xs text-muted-foreground">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Loading bids...
+                  </div>
+                ) : !selectedAuction.bids || selectedAuction.bids.length === 0 ? (
+                  <p className="text-xs text-muted-foreground py-4">
+                    No bids have been placed on this auction yet.
+                  </p>
+                ) : (
+                  <div className="rounded-lg border border-border">
+                    {selectedAuction.bids.map((bid) => (
+                      <div
+                        key={bid.id}
+                        className="flex items-center justify-between gap-3 px-3 py-2.5 border-b border-border last:border-b-0"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-card-foreground truncate">
+                            {bid.bidder?.companyName || bid.bidderLabel || `Bidder #${bid.sequence}`}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            Seq #{bid.sequence} · {formatDateTime(bid.placedAt)}
+                          </p>
+                        </div>
+                        <div className="flex flex-shrink-0 items-center gap-2">
+                          <span className="text-sm font-semibold text-card-foreground">
+                            {money(bid.pricePerKg)}/kg
+                          </span>
+                          <StatusBadge label={bid.status} variant={bid.status === "WINNING" || bid.status === "WON" ? "success" : "neutral"} />
+                        </div>
                       </div>
-
-                      <div className="flex flex-shrink-0 items-center gap-2">
-                        <span className="text-sm font-semibold text-card-foreground">
-                          {money(bid.amount)}
-                        </span>
-                        <StatusBadge
-                          label={index === 0 ? "Approved" : "Cancelled"}
-                          variant={index === 0 ? "success" : "neutral"}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </aside>
+        </div>
+      )}
+
+      {/* Create Auction Modal */}
+      {showCreateModal && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Create auction"
+            className="w-full max-w-lg rounded-2xl bg-card border border-border shadow-xl overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+              <h2 className="text-base font-bold text-card-foreground">Create & Schedule Auction</h2>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(false)}
+                aria-label="Close modal"
+                className="p-1.5 rounded-lg hover:bg-muted cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateSubmit} className="p-5 flex flex-col gap-4 max-h-[80vh] overflow-y-auto">
+              {createMetaLoading ? (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground py-4">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Loading your eligible listings and scrap inventory...
+                </div>
+              ) : (
+                <>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCreateForm((f) => ({ ...f, sourceMode: "listing" }))}
+                      className={`flex-1 py-2 text-xs font-semibold rounded-lg border cursor-pointer ${
+                        createForm.sourceMode === "listing"
+                          ? "bg-primary/10 border-primary text-primary"
+                          : "border-border text-muted-foreground"
+                      }`}
+                    >
+                      Existing Auction Listing ({eligibleListings.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCreateForm((f) => ({ ...f, sourceMode: "scrap" }))}
+                      className={`flex-1 py-2 text-xs font-semibold rounded-lg border cursor-pointer ${
+                        createForm.sourceMode === "scrap"
+                          ? "bg-primary/10 border-primary text-primary"
+                          : "border-border text-muted-foreground"
+                      }`}
+                    >
+                      From Scrap Inventory ({eligibleScraps.length})
+                    </button>
+                  </div>
+
+                  {createForm.sourceMode === "listing" ? (
+                    <div>
+                      <label htmlFor="auction-listing" className="block text-xs font-semibold mb-1">
+                        Select AUCTION Listing
+                      </label>
+                      <select
+                        id="auction-listing"
+                        value={createForm.listingId}
+                        onChange={(e) => setCreateForm((f) => ({ ...f, listingId: e.target.value }))}
+                        className="w-full px-3 py-2 text-sm rounded-lg border border-input bg-background"
+                      >
+                        {eligibleListings.length === 0 ? (
+                          <option value="">No un-auctioned AUCTION listings available</option>
+                        ) : (
+                          eligibleListings.map((l) => (
+                            <option key={l.id} value={l.id}>
+                              {l.scrapRecord?.description || "Scrap"} · {Number(l.quantityKg)} kg ({l.status})
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label htmlFor="auction-scrap" className="block text-xs font-semibold mb-1">
+                          Select Scrap Record
+                        </label>
+                        <select
+                          id="auction-scrap"
+                          value={createForm.scrapRecordId}
+                          onChange={(e) => setCreateForm((f) => ({ ...f, scrapRecordId: e.target.value }))}
+                          className="w-full px-3 py-2 text-sm rounded-lg border border-input bg-background"
+                        >
+                          {eligibleScraps.length === 0 ? (
+                            <option value="">No available scrap records</option>
+                          ) : (
+                            eligibleScraps.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.description} ({Number(s.availableQuantityKg)} kg avail)
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="auction-qty" className="block text-xs font-semibold mb-1">
+                          Lot Quantity (kg)
+                        </label>
+                        <input
+                          id="auction-qty"
+                          type="number"
+                          min="1"
+                          step="any"
+                          value={createForm.quantityKg}
+                          onChange={(e) => setCreateForm((f) => ({ ...f, quantityKg: e.target.value }))}
+                          className="w-full px-3 py-2 text-sm rounded-lg border border-input bg-background"
+                          placeholder="e.g. 500"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="auction-start" className="block text-xs font-semibold mb-1">
+                        Starts At
+                      </label>
+                      <input
+                        id="auction-start"
+                        type="datetime-local"
+                        value={createForm.startsAt}
+                        onChange={(e) => setCreateForm((f) => ({ ...f, startsAt: e.target.value }))}
+                        className="w-full px-3 py-2 text-sm rounded-lg border border-input bg-background"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="auction-end" className="block text-xs font-semibold mb-1">
+                        Ends At
+                      </label>
+                      <input
+                        id="auction-end"
+                        type="datetime-local"
+                        value={createForm.endsAt}
+                        onChange={(e) => setCreateForm((f) => ({ ...f, endsAt: e.target.value }))}
+                        className="w-full px-3 py-2 text-sm rounded-lg border border-input bg-background"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label htmlFor="auction-start-price" className="block text-xs font-semibold mb-1">
+                        Starting ₹/kg
+                      </label>
+                      <input
+                        id="auction-start-price"
+                        type="number"
+                        min="1"
+                        step="any"
+                        value={createForm.startingPricePerKg}
+                        onChange={(e) =>
+                          setCreateForm((f) => ({ ...f, startingPricePerKg: e.target.value }))
+                        }
+                        className="w-full px-3 py-2 text-sm rounded-lg border border-input bg-background"
+                        placeholder="50"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="auction-reserve" className="block text-xs font-semibold mb-1">
+                        Reserve ₹/kg (opt.)
+                      </label>
+                      <input
+                        id="auction-reserve"
+                        type="number"
+                        min="1"
+                        step="any"
+                        value={createForm.reservePricePerKg}
+                        onChange={(e) =>
+                          setCreateForm((f) => ({ ...f, reservePricePerKg: e.target.value }))
+                        }
+                        className="w-full px-3 py-2 text-sm rounded-lg border border-input bg-background"
+                        placeholder="Optional"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="auction-inc" className="block text-xs font-semibold mb-1">
+                        Min Increment ₹/kg
+                      </label>
+                      <input
+                        id="auction-inc"
+                        type="number"
+                        min="1"
+                        step="any"
+                        value={createForm.minIncrement}
+                        onChange={(e) => setCreateForm((f) => ({ ...f, minIncrement: e.target.value }))}
+                        className="w-full px-3 py-2 text-sm rounded-lg border border-input bg-background"
+                      />
+                    </div>
+                  </div>
+
+                  {createError && (
+                    <div role="alert" className="p-3 text-xs rounded-lg bg-destructive/10 text-destructive">
+                      {createError}
+                    </div>
+                  )}
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowCreateModal(false)}
+                      className="px-4 py-2 text-xs font-semibold rounded-lg border border-border cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={createSubmitting}
+                      className="px-4 py-2 text-xs font-semibold rounded-lg bg-primary text-primary-foreground disabled:opacity-50 cursor-pointer"
+                    >
+                      {createSubmitting ? "Creating..." : "Create auction"}
+                    </button>
+                  </div>
+                </>
+              )}
+            </form>
+          </div>
         </div>
       )}
     </section>

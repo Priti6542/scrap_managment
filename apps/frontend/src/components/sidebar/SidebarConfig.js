@@ -4,6 +4,7 @@ import {
   Users,
   Package,
   ShoppingCart,
+  FileText,
 } from "lucide-react";
 
 import { USER_ROLES } from "../../core/constants/app.constant";
@@ -95,6 +96,11 @@ export const sidebarMenus = {
       path: RoutePath.INDUSTRY_AUCTIONS,
     },
     {
+      label: "Tenders",
+      icon: FileText,
+      path: RoutePath.INDUSTRY_TENDERS,
+    },
+    {
       label: "Sales Orders",
       icon: Package,
       path: RoutePath.INDUSTRY_SALES_ORDERS,
@@ -147,6 +153,18 @@ export const sidebarMenus = {
       label: "Won Auctions",
       icon: Package,
       path: RoutePath.DEALER_WON_AUCTIONS,
+    },
+
+    {
+      label: "Tenders",
+      icon: FileText,
+      path: RoutePath.DEALER_TENDERS,
+    },
+
+    {
+      label: "My Tender Offers",
+      icon: FileText,
+      path: RoutePath.DEALER_MY_TENDER_SUBMISSIONS,
     },
 
     {

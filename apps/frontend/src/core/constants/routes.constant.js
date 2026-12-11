@@ -70,6 +70,8 @@ class RoutePath {
 
   static INDUSTRY_AUCTIONS = `${this.INDUSTRY_BASE}/auctions`;
 
+  static INDUSTRY_TENDERS = `${this.INDUSTRY_BASE}/tenders`;
+
   static INDUSTRY_QUOTATIONS = `${this.INDUSTRY_BASE}/quotations`;
 
   static INDUSTRY_SALES_ORDERS = `${this.INDUSTRY_BASE}/sales-orders`;
@@ -97,6 +99,10 @@ class RoutePath {
   static DEALER_MARKETPLACE = `${this.DEALER_BASE}/marketplace`;
 
   static DEALER_LIVE_AUCTIONS = `${this.DEALER_BASE}/auctions`;
+
+  static DEALER_TENDERS = `${this.DEALER_BASE}/tenders`;
+
+  static DEALER_MY_TENDER_SUBMISSIONS = `${this.DEALER_BASE}/tender-submissions`;
 
   static DEALER_QUOTATIONS = `${this.DEALER_BASE}/quotations`;
 

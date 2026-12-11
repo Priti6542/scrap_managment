@@ -50,7 +50,7 @@ const PurchasedScrap = () => {
   const loadPurchases = async () => {
     setIsLoading(true)
     try {
-      const res = await ApiService.getQuotations()
+      const res = await ApiService.getQuotations({ scope: "sent" })
       if (res?.data?.success && res.data.data) {
         const mapped = res.data.data.map((q) => {
           const listing = q.listing || {}

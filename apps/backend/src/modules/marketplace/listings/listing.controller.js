@@ -65,6 +65,8 @@ export const getListings = async (req, res) => {
       sellingMode,
       categoryId,
       ownerId: mine === "true" ? req.user.organisationId : undefined,
+      viewerOrganisationId: req.user?.organisationId,
+      viewerRole: req.user?.role,
       page,
       limit,
     });
@@ -86,14 +88,18 @@ export const getListingById = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const listing = await getListingByIdService(id);
+    const listing = await getListingByIdService(
+      id,
+      req.user?.organisationId,
+      req.user?.role
+    );
 
     return res.status(200).json({
       success: true,
       data: listing,
     });
   } catch (error) {
-    return res.status(404).json({
+    return res.status(error.statusCode || 404).json({
       success: false,
       message: error.message,
     });

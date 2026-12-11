@@ -1,6 +1,14 @@
-import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, Menu, X, Bell } from "lucide-react";
+import { useState, useRef, useEffect } from "react";
+import {
+  ArrowRight,
+  Menu,
+  X,
+  Bell,
+  ChevronDown,
+  Settings,
+  LogOut,
+} from "lucide-react";
 import { useAuth } from "../core/hooks/useAuth";
 import { ROLE_LABELS } from "../core/constants/app.constant";
 import { ROLE_SETTINGS_ROUTE } from "../core/constants/routes.constant";
@@ -22,9 +30,10 @@ const navLinks = [
 const Navbar = ({ dashboard = false }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [activeLink, setActiveLink] = useState("Features");
-  const { user } = useAuth();
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileRef = useRef(null);
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
-
   const handleNavClick = (label) => {
     setActiveLink(label);
     setIsMenuOpen(false);
@@ -33,6 +42,32 @@ const Navbar = ({ dashboard = false }) => {
   const goToSettings = () => {
     const target = user?.role ? ROLE_SETTINGS_ROUTE[user.role] : null;
     if (target) navigate(target);
+  };
+
+  // 👇 ADD HERE
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (profileRef.current && !profileRef.current.contains(e.target)) {
+        setProfileOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, []);
+
+  const handleLogout = () => {
+    if (logout) {
+      logout();
+    } else {
+      localStorage.clear();
+      sessionStorage.clear();
+    }
+
+    navigate("/login", { replace: true });
   };
 
   if (dashboard) {
@@ -53,29 +88,69 @@ const Navbar = ({ dashboard = false }) => {
           </Link>
 
           {/* Right side: notifications + profile */}
-          <div className="flex items-center gap-2 sm:gap-4">
-            <button
-              type="button"
-              className="p-2 rounded-lg hover:bg-white/10 transition-colors"
-              aria-label="Notifications"
-            >
-              <Bell className="w-5 h-5" />
-            </button>
-
+          <div className="relative flex items-center gap-2 sm:gap-4">            <button
+            type="button"
+            className="p-2 rounded-lg hover:bg-white/10 transition-colors"
+            aria-label="Notifications"
+          >
+            <Bell className="w-5 h-5" />
+          </button>
             {user && (
-              <button
-                type="button"
-                onClick={goToSettings}
-                className="flex items-center gap-2.5 rounded-lg p-1 pr-2 sm:pr-3 hover:bg-white/10 transition-colors text-left cursor-pointer"
-              >
-                <div className="w-9 h-9 rounded-full bg-brand-accent flex items-center justify-center text-brand font-bold text-sm shrink-0">
-                  {initials}
-                </div>
-                <div className="hidden sm:block leading-tight">
-                  <div className="text-sm font-semibold">{user.contactName}</div>
-                  <div className="text-xs text-white/70">{roleLabel}</div>
-                </div>
-              </button>
+              <div className="relative" ref={profileRef}>
+                <button
+                  type="button"
+                  onClick={() => setProfileOpen(!profileOpen)}
+                  className="flex items-center gap-2 rounded-lg p-1 pr-2 sm:pr-3 hover:bg-white/10 transition-colors"    >
+                  <div className="w-9 h-9 rounded-full bg-brand-accent flex items-center justify-center text-brand font-bold text-sm">
+                    {initials}
+                  </div>
+
+                  <div className="hidden sm:block text-left">
+                    <div className="text-sm font-semibold">
+                      {user.contactName}
+                    </div>
+
+                    <div className="text-xs text-white/70">
+                      {roleLabel}
+                    </div>
+                  </div>
+
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform ${profileOpen ? "rotate-180" : ""
+                      }`}
+                  />
+                </button>
+
+                {profileOpen && (
+                  <div className="absolute right-0 mt-3 w-56 bg-white rounded-xl shadow-2xl border border-gray-200 overflow-hidden z-50">
+                    <button
+                      onClick={() => {
+                        goToSettings();
+                        setProfileOpen(false);
+                      }}
+                      className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-100 text-gray-700"
+                    >
+                      <Settings className="w-4 h-4" />
+                      Settings
+                    </button>
+
+                    <hr className="border-gray-200" />
+
+
+                    <button
+                      onClick={() => {
+                        handleLogout();
+                        setProfileOpen(false);
+                      }}
+                      className="w-full flex items-center gap-3 px-4 py-3 hover:bg-red-50 text-red-600"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      Logout
+                    </button>
+
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -148,11 +223,10 @@ const Navbar = ({ dashboard = false }) => {
                   key={link.label}
                   href={link.href}
                   onClick={() => handleNavClick(link.label)}
-                  className={`px-3 py-3 rounded-lg transition-colors duration-300 ${
-                    activeLink === link.label
+                  className={`px-3 py-3 rounded-lg transition-colors duration-300 ${activeLink === link.label
                       ? "text-brand-accent bg-white/5"
                       : "text-gray-200 hover:text-brand-accent hover:bg-white/5"
-                  }`}
+                    }`}
                 >
                   {link.label}
                 </a>

@@ -1,10 +1,26 @@
-import { useAuthStore } from '../../store/authStore';
+import { useAuthStore, isJwtExpired } from "../../store/authStore";
+import { getToken } from "../services/storage.service";
 
 export const useAuth = () => {
   const user = useAuthStore((state) => state.user);
-  const isAuthenticated = useAuthStore((state) => Boolean(state.user));
-  const loginUser = useAuthStore((state) => state.login);
-  const logoutUser = useAuthStore((state) => state.logout);
+  const storeToken = useAuthStore((state) => state.token);
+  const login = useAuthStore((state) => state.login);
+  const logout = useAuthStore((state) => state.logout);
 
-  return { user, isAuthenticated, loginUser, logoutUser };
+  const activeToken = storeToken || getToken();
+
+  const isAuthenticated = Boolean(
+    user &&
+    user.role &&
+    activeToken &&
+    !isJwtExpired(activeToken)
+  );
+
+  return {
+    user,
+    token: activeToken,
+    isAuthenticated,
+    login,
+    logout,
+  };
 };

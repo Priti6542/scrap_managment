@@ -55,13 +55,14 @@ export const getQuotationById = async (req, res) => {
 
 export const acceptQuotation = async (req, res) => {
   try {
+    const userId = req.user.id || req.user.userId;
     const organisationId = req.user.organisationId;
 
     if (!organisationId) {
       return res.status(403).json({ success: false, message: 'User must belong to an organisation' });
     }
 
-    const quotation = await quotationService.acceptQuotation(req.params.id, organisationId);
+    const quotation = await quotationService.acceptQuotation(req.params.id, organisationId, userId);
     res.status(200).json({ success: true, data: quotation, message: 'Quotation accepted' });
   } catch (error) {
     console.error('Error accepting quotation:', error);

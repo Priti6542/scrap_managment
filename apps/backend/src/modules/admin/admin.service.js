@@ -175,13 +175,11 @@ class AdminService {
         },
       });
 
-      // Activate associated users if organisation is approved
-      if (accountState === "ACTIVE") {
-        await prisma.user.updateMany({
-          where: { organisationId },
-          data: { isActive: true },
-        });
-      }
+      // Sync user active flag with organisation accountState
+      await prisma.user.updateMany({
+        where: { organisationId },
+        data: { isActive: accountState === "ACTIVE" },
+      });
 
       return {
         id: updated.id,
@@ -305,13 +303,11 @@ class AdminService {
         },
       });
 
-      // Activate associated users if organisation is approved
-      if (accountState === "ACTIVE") {
-        await prisma.user.updateMany({
-          where: { organisationId },
-          data: { isActive: true },
-        });
-      }
+      // Sync user active flag with organisation accountState
+      await prisma.user.updateMany({
+        where: { organisationId },
+        data: { isActive: accountState === "ACTIVE" },
+      });
 
       return {
         id: updated.id,
@@ -435,13 +431,11 @@ class AdminService {
         },
       });
 
-      // Activate associated users if organisation is approved
-      if (accountState === "ACTIVE") {
-        await prisma.user.updateMany({
-          where: { organisationId },
-          data: { isActive: true },
-        });
-      }
+      // Sync user active flag with organisation accountState
+      await prisma.user.updateMany({
+        where: { organisationId },
+        data: { isActive: accountState === "ACTIVE" },
+      });
 
       return {
         id: updated.id,

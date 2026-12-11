@@ -1,31 +1,19 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  Search,
   Filter,
   RotateCcw,
   Box,
   Clock,
-  Eye,
   Gavel,
   ChevronDown,
   X,
   SlidersHorizontal,
   Bookmark,
   CheckCircle2,
-  Plus
+  AlertCircle,
+  Loader2,
 } from 'lucide-react';
 import ApiService from '../../core/services/api.service';
-
-const CATEGORIES = [
-  'Ferrous',
-  'Non-Ferrous',
-  'Polymer',
-  'E-Waste',
-  'Machinery',
-  'Textile',
-  'Paper',
-  'Rubber',
-];
 
 const LOCATIONS = [
   'All India',
@@ -37,7 +25,7 @@ const LOCATIONS = [
   'Karnataka',
 ];
 
-const formatCurrency = (val) => '₹' + Number(val).toLocaleString('en-IN');
+const formatCurrency = (val) => '₹' + Number(val || 0).toLocaleString('en-IN');
 
 // --- Reusable Status Badge ---
 const StatusBadge = ({ status, statusType }) => {
@@ -69,7 +57,6 @@ const ScrapCard = React.memo(({ item, onQuotationClick, onToggleCompare, isCompa
       <div className="p-4 bg-white rounded-2xl shadow-2xs border border-slate-100/90 text-slate-400 group-hover:scale-105 transition-transform duration-200">
         <Box className="w-9 h-9 stroke-[1.25]" />
       </div>
-
 
       <label className="absolute top-3 left-3 bg-white px-2.5 py-1 rounded-full border border-slate-200/80 shadow-2xs flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer font-medium hover:bg-slate-50 transition-colors">
         <input
@@ -119,11 +106,12 @@ const ScrapCard = React.memo(({ item, onQuotationClick, onToggleCompare, isCompa
           <div className="min-w-0 flex-1">
             <span className="text-slate-400 text-[11px] block font-normal leading-tight">Asking price</span>
             <span className="text-sm sm:text-base font-extrabold text-slate-900 leading-snug truncate block">
-              {formatCurrency(item.askingPrice)}
+              {item.askingPrice !== null ? formatCurrency(item.askingPrice) : 'On request'}
             </span>
           </div>
 
           <button
+            type="button"
             onClick={() => onQuotationClick(item)}
             className="bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-medium text-xs px-3.5 sm:px-4 py-2 rounded-xl transition-all shadow-2xs hover:shadow whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -136,16 +124,11 @@ const ScrapCard = React.memo(({ item, onQuotationClick, onToggleCompare, isCompa
             <Clock className="w-3 h-3 text-slate-400" />
             Listed {item.listedDate}
           </span>
-          <span className="flex items-center gap-1">
-            <Eye className="w-3 h-3 text-slate-400" />
-            {item.watchingCount} watching
-          </span>
           <span className="flex items-center gap-1 text-slate-500 font-medium">
             <Gavel className="w-3 h-3 text-slate-400" />
-            {item.auctionReady ? 'Auction ready' : 'Standard'}
+            {item.auctionReady ? 'Auction' : 'Quotation'}
           </span>
         </div>
-
       </div>
     </div>
   </div>
@@ -153,22 +136,46 @@ const ScrapCard = React.memo(({ item, onQuotationClick, onToggleCompare, isCompa
 
 // --- Modal for Submitting Quotation ---
 const SubmitQuotationModal = ({ item, onClose, onSubmitSuccess }) => {
-  const [offerPrice, setOfferPrice] = useState(item ? item.askingPrice : '');
-  const [quantityRequired, setQuantityRequired] = useState(item ? item.quantity : '');
+  const [offerPrice, setOfferPrice] = useState(
+    item?.rawListing?.expectedPricePerKg ?? ''
+  );
+  const [quantityRequired, setQuantityRequired] = useState(
+    item?.rawListing?.quantityKg ?? ''
+  );
   const [noteToSeller, setNoteToSeller] = useState('');
+  const [submitError, setSubmitError] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!item) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setSubmitError(null);
     setIsSubmitting(true);
 
-    setTimeout(() => {
+    try {
+      const response = await ApiService.createQuotation({
+        listingId: item.id,
+        pricePerKg: Number(offerPrice),
+        quantityKg: Number(quantityRequired),
+        note: noteToSeller || undefined,
+      });
+
+      if (response?.data?.success) {
+        onSubmitSuccess(
+          `Quotation submitted for ${item.title}!`
+        );
+        onClose();
+      } else {
+        setSubmitError(response?.data?.message || 'Failed to submit quotation.');
+      }
+    } catch (err) {
+      setSubmitError(
+        err?.response?.data?.message || 'Failed to submit quotation. Please check permissions or inputs.'
+      );
+    } finally {
       setIsSubmitting(false);
-      onSubmitSuccess(`Quotation of ${formatCurrency(offerPrice)} submitted for ${item.title}!`);
-      onClose();
-    }, 400);
+    }
   };
 
   const sellerShortName = item.seller || 'Seller';
@@ -180,11 +187,12 @@ const SubmitQuotationModal = ({ item, onClose, onSubmitSuccess }) => {
         onClick={(e) => e.stopPropagation()}
       >
         <button
+          type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
+          className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
           aria-label="Close modal"
         >
-          <XIcon className="w-4 h-4" />
+          <X className="w-4 h-4" />
         </button>
 
         <div>
@@ -195,28 +203,37 @@ const SubmitQuotationModal = ({ item, onClose, onSubmitSuccess }) => {
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          {submitError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 font-medium">
+              {submitError}
+            </div>
+          )}
+
           <div>
-            <label className="block text-xs font-semibold text-slate-700">Your offer (₹)</label>
+            <label className="block text-xs font-semibold text-slate-700">Your offer per kg (₹)</label>
             <input
               type="number"
               value={offerPrice}
               onChange={(e) => setOfferPrice(e.target.value)}
               required
               min="1"
+              step="0.01"
               className="w-full mt-1.5 px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-semibold text-sm focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
-              placeholder="742000"
+              placeholder="Enter price per kg"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700">Quantity required</label>
+            <label className="block text-xs font-semibold text-slate-700">Quantity required (kg)</label>
             <input
-              type="text"
+              type="number"
               value={quantityRequired}
               onChange={(e) => setQuantityRequired(e.target.value)}
               required
+              min="1"
+              step="0.01"
               className="w-full mt-1.5 px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 text-sm focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
-              placeholder="12.5 MT"
+              placeholder="Enter quantity in kg"
             />
           </div>
 
@@ -235,14 +252,14 @@ const SubmitQuotationModal = ({ item, onClose, onSubmitSuccess }) => {
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors"
+              className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-5 py-2 text-xs font-medium bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-xl shadow-xs transition-colors disabled:opacity-70"
+              className="px-5 py-2 text-xs font-medium bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-xl shadow-xs transition-colors disabled:opacity-70 cursor-pointer"
             >
               {isSubmitting ? 'Submitting...' : 'Send quotation'}
             </button>
@@ -269,10 +286,12 @@ const CompareModal = ({ comparedItems, onClose, onRemoveCompare }) => {
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
+            aria-label="Close compare modal"
+            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
           >
-            <XIcon className="w-5 h-5" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
@@ -290,10 +309,12 @@ const CompareModal = ({ comparedItems, onClose, onRemoveCompare }) => {
                     <div className="flex items-center justify-between">
                       <span className="truncate max-w-[140px]">{item.title}</span>
                       <button
+                        type="button"
                         onClick={() => onRemoveCompare(item.id)}
-                        className="text-slate-400 hover:text-rose-500"
+                        aria-label={`Remove ${item.title} from comparison`}
+                        className="text-slate-400 hover:text-rose-500 cursor-pointer"
                       >
-                        <XIcon className="w-3.5 h-3.5" />
+                        <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </th>
@@ -315,7 +336,7 @@ const CompareModal = ({ comparedItems, onClose, onRemoveCompare }) => {
                 <td className="p-3 font-medium text-slate-500 bg-slate-50/50">Asking Price</td>
                 {comparedItems.map((item) => (
                   <td key={item.id} className="p-3 border-l border-slate-100 font-bold text-slate-900">
-                    {formatCurrency(item.askingPrice)}
+                    {item.askingPrice !== null ? formatCurrency(item.askingPrice) : 'On request'}
                   </td>
                 ))}
               </tr>
@@ -366,7 +387,9 @@ const CompareModal = ({ comparedItems, onClose, onRemoveCompare }) => {
 // --- Main Industry Marketplace Page Component ---
 const IndustryMarketplace = () => {
   const [items, setItems] = useState([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [categories, setCategories] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [priceRange, setPriceRange] = useState(1500000);
@@ -377,48 +400,81 @@ const IndustryMarketplace = () => {
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
 
-  useEffect(() => {
-    loadListings();
-  }, []);
-
-  const loadListings = async () => {
+  const loadListings = useCallback(async () => {
     setIsLoading(true);
+    setError(null);
     try {
-      const res = await ApiService.getListings({ status: "PUBLISHED" });
-      if (res?.data?.success && res.data.data) {
+      const res = await ApiService.getListings({ status: 'PUBLISHED' });
+      if (res?.data?.success && Array.isArray(res.data.data)) {
         const mapped = res.data.data.map((listing) => {
           const scrap = listing.scrapRecord || {};
-          const cat = scrap.category?.name || "General";
+          const cat = scrap.category?.name || 'General';
           const qtyMT = Number(listing.quantityKg || 0) / 1000;
-          const price = Number(listing.expectedPricePerKg || 0) * Number(listing.quantityKg || 0);
+          const hasExpectedPrice =
+            listing.expectedPricePerKg !== null &&
+            listing.expectedPricePerKg !== undefined &&
+            Number(listing.expectedPricePerKg) > 0;
+          const totalAskingPrice = hasExpectedPrice
+            ? Number(listing.expectedPricePerKg) * Number(listing.quantityKg || 0)
+            : null;
 
           return {
             id: listing.id,
-            title: scrap.description || cat + " Scrap",
-            code: `SCR-${listing.id.slice(0, 6).toUpperCase()}`,
+            title: scrap.description || `${cat} Scrap`,
+            code: `SCR-${String(listing.id).slice(0, 6).toUpperCase()}`,
             category: cat,
-            status: listing.status === "PUBLISHED" ? "Published" : listing.status,
-            statusType: listing.sellingMode === "AUCTION" ? "red" : "blue",
+            status: listing.status === 'PUBLISHED' ? 'Published' : listing.status,
+            statusType: listing.sellingMode === 'AUCTION' ? 'red' : 'blue',
             quantity: `${qtyMT.toFixed(1)} MT`,
-            condition: scrap.condition || "Clean",
-            seller: scrap.owner?.companyName || "Industrial Scrap Co.",
-            location: scrap.locationLabel || "Industrial Zone",
-            askingPrice: price || 500000,
-            listedDate: new Date(listing.createdAt).toISOString().slice(0, 10),
-            watchingCount: 4,
-            auctionReady: listing.sellingMode === "AUCTION",
+            condition: scrap.condition || 'Not specified',
+            seller: scrap.owner?.companyName || 'Seller not specified',
+            location: scrap.locationLabel || 'Location not specified',
+            askingPrice: totalAskingPrice,
+            listedDate: listing.createdAt
+              ? new Date(listing.createdAt).toISOString().slice(0, 10)
+              : 'N/A',
+            auctionReady: listing.sellingMode === 'AUCTION',
             rawListing: listing,
           };
         });
         setItems(mapped);
+      } else {
+        setItems([]);
+        setError(res?.data?.message || 'Failed to load marketplace listings.');
       }
     } catch (err) {
-      console.error("Error loading marketplace listings:", err);
+      console.error('Error loading marketplace listings:', err);
+      setItems([]);
+      setError(
+        err?.response?.data?.message || 'Failed to load marketplace listings. Please try again.'
+      );
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    ApiService.getCategories()
+      .then((res) => {
+        if (!cancelled && res?.data?.success && Array.isArray(res.data.data)) {
+          setCategories(res.data.data.map((c) => c.name).filter(Boolean));
+        }
+      })
+      .catch((err) => {
+        console.error('Error loading categories:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadListings();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadListings]);
 
   const handleToggleCompare = (id) => {
     setComparedIds((prev) =>
@@ -458,14 +514,15 @@ const IndustryMarketplace = () => {
       const matchCategory =
         !selectedCategory || item.category === selectedCategory;
 
-      const matchPrice = item.askingPrice <= priceRange;
+      const matchPrice =
+        item.askingPrice === null || item.askingPrice <= priceRange;
 
       const matchLocation =
         selectedLocation === 'All India' ||
         item.location.toLowerCase().includes(selectedLocation.toLowerCase()) ||
         (
           selectedLocation === 'Maharashtra' &&
-          ['Pune', 'Nagpur'].some(city =>
+          ['Pune', 'Nagpur'].some((city) =>
             item.location.toLowerCase().includes(city.toLowerCase())
           )
         );
@@ -487,8 +544,9 @@ const IndustryMarketplace = () => {
           <span className="font-medium text-slate-100">{toastMessage}</span>
 
           <button
+            type="button"
             onClick={() => setToastMessage(null)}
-            className="ml-auto pl-2 text-slate-400 hover:text-white"
+            className="ml-auto pl-2 text-slate-400 hover:text-white cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -510,12 +568,13 @@ const IndustryMarketplace = () => {
           </h2>
 
           <p className="text-xs text-slate-500 mt-0.5">
-            Verified scrap from industries, updated in real time.
+            Verified scrap listings, updated from marketplace records.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5 self-start sm:self-auto flex-wrap">
           <button
+            type="button"
             onClick={() => setIsMobileFilterOpen(!isMobileFilterOpen)}
             className="lg:hidden flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg shadow-2xs"
           >
@@ -524,6 +583,7 @@ const IndustryMarketplace = () => {
           </button>
 
           <button
+            type="button"
             onClick={() => setIsCompareModalOpen(true)}
             className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300/80 rounded-lg shadow-2xs transition-colors cursor-pointer"
           >
@@ -532,11 +592,12 @@ const IndustryMarketplace = () => {
           </button>
 
           <button
-            onClick={() => showToast("Loaded saved search preset: 'Non-Ferrous & Ferrous Scrap'")}
+            type="button"
+            onClick={handleResetFilters}
             className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 active:bg-blue-800 rounded-lg shadow-2xs transition-colors cursor-pointer"
           >
             <Bookmark className="w-3.5 h-3.5 text-white/90" />
-            <span>Saved searches</span>
+            <span>All listings</span>
           </button>
         </div>
       </div>
@@ -555,6 +616,7 @@ const IndustryMarketplace = () => {
 
             {isMobileFilterOpen && (
               <button
+                type="button"
                 onClick={() => setIsMobileFilterOpen(false)}
                 className="lg:hidden text-slate-400 hover:text-slate-600"
               >
@@ -596,7 +658,7 @@ const IndustryMarketplace = () => {
                 </span>
               </label>
 
-              {CATEGORIES.map((cat) => (
+              {categories.map((cat) => (
                 <label
                   key={cat}
                   className="flex items-center gap-2 cursor-pointer hover:text-slate-900 py-0.5"
@@ -618,7 +680,7 @@ const IndustryMarketplace = () => {
 
           <div>
             <label className="block text-xs font-semibold text-slate-700">
-              Price per MT (₹)
+              Max total asking price (₹)
             </label>
 
             <input
@@ -659,6 +721,7 @@ const IndustryMarketplace = () => {
           </div>
 
           <button
+            type="button"
             onClick={handleResetFilters}
             className="w-full py-2 bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-xs font-medium rounded-xl border border-slate-200/80 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
           >
@@ -668,7 +731,24 @@ const IndustryMarketplace = () => {
         </aside>
 
         <main className="flex-1 min-w-0">
-          {filteredItems.length === 0 ? (
+          {isLoading ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center shadow-2xs flex flex-col items-center justify-center">
+              <Loader2 className="w-8 h-8 text-blue-600 animate-spin mb-3" />
+              <p className="text-sm font-medium text-slate-600">Loading marketplace listings...</p>
+            </div>
+          ) : error ? (
+            <div className="bg-rose-50 rounded-2xl border border-rose-200 p-8 text-center shadow-2xs flex flex-col items-center justify-center gap-3">
+              <AlertCircle className="w-8 h-8 text-rose-600" />
+              <p className="text-sm font-medium text-rose-700">{error}</p>
+              <button
+                type="button"
+                onClick={loadListings}
+                className="px-4 py-2 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-xl transition-colors cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          ) : filteredItems.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center shadow-2xs">
               <Box className="w-12 h-12 text-slate-300 mx-auto mb-3" />
               <h3 className="text-base font-semibold text-slate-900">
@@ -679,8 +759,9 @@ const IndustryMarketplace = () => {
               </p>
 
               <button
+                type="button"
                 onClick={handleResetFilters}
-                className="mt-4 px-4 py-2 text-xs font-medium bg-blue-600 text-white rounded-xl shadow-2xs hover:bg-blue-700 transition-colors"
+                className="mt-4 px-4 py-2 text-xs font-medium bg-blue-600 text-white rounded-xl shadow-2xs hover:bg-blue-700 transition-colors cursor-pointer"
               >
                 Reset filters
               </button>
@@ -718,7 +799,6 @@ const IndustryMarketplace = () => {
       )}
     </div>
   );
-
 };
 
 export default IndustryMarketplace;

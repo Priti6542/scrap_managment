@@ -122,25 +122,39 @@ export const login = async ({ email, password }) => {
   );
 
   if (!isPasswordCorrect) {
-    throw new Error("Invalid email or password");
+    const error = new Error("Invalid email or password");
+    error.statusCode = 400;
+    throw error;
   }
 
   if (user.organisation.accountState === "PENDING") {
-    throw new Error(
+    const error = new Error(
       "Your account is waiting for admin approval."
     );
+    error.statusCode = 403;
+    throw error;
   }
 
   if (user.organisation.accountState === "REJECTED") {
-    throw new Error(
+    const error = new Error(
       "Your account has been rejected."
     );
+    error.statusCode = 403;
+    throw error;
   }
 
   if (user.organisation.accountState === "SUSPENDED") {
-    throw new Error(
+    const error = new Error(
       "Your account has been suspended."
     );
+    error.statusCode = 403;
+    throw error;
+  }
+
+  if (!user.isActive) {
+    const error = new Error("Your user account is inactive.");
+    error.statusCode = 403;
+    throw error;
   }
 
   const token = signToken({

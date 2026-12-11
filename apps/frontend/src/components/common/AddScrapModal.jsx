@@ -1,282 +1,519 @@
-import React, { useState, useEffect, useRef } from "react";
-import { ArrowLeft, Upload, Save, CheckCircle2, Box, Info } from "lucide-react";
+
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import {
+  ArrowLeft,
+  Upload,
+  Save,
+  CheckCircle2,
+  Info,
+  Loader2,
+  RefreshCw,
+  Image as ImageIcon
+} from "lucide-react";
 import ApiService from "../../core/services/api.service";
+
+const EMPTY_CATEGORIES = [];
+
+const STANDARD_CATEGORIES = [
+  "Steel",
+  "Copper",
+  "Aluminium",
+  "Plastic",
+  "Electronic Waste",
+  "Rubber",
+  "Paper",
+  "Textile",
+  "Ferrous",
+  "Non-Ferrous",
+  "Machinery"
+];
+
+const INITIAL_FORM_DATA = {
+  material: "",
+  category: "",
+  categoryId: "",
+  weight: "",
+  unit: "MT",
+  condition: "Grade A",
+  location: "",
+  expPriceMT: "",
+  imageUrl: ""
+};
+
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 
 const AddScrapModal = ({
   isOpen,
   onClose,
   onSuccess,
   role = "INDUSTRY",
-  categories: propCategories = []
+  categories: propCategories = EMPTY_CATEGORIES
 }) => {
   const fileInputRef = useRef(null);
+  const isFetchingRef = useRef(false);
+  const previousOpenRef = useRef(false);
+
   const [categories, setCategories] = useState(propCategories);
+  const [categoriesLoading, setCategoriesLoading] = useState(false);
+  const [categoryError, setCategoryError] = useState("");
   const [formError, setFormError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [formData, setFormData] = useState({
-    material: "",
-    category: "",
-    categoryId: "",
-    weight: "",
-    unit: "MT", // "MT" or "kg"
-    condition: "Grade A",
-    location: "",
-    expPriceMT: "",
-    imageUrl: ""
-  });
+  const [formData, setFormData] = useState(INITIAL_FORM_DATA);
 
-  // Fetch categories if not passed via props
+  const isDealer = role === "DEALER";
+
+  // Reset form when modal opens.
   useEffect(() => {
-    if (propCategories && propCategories.length > 0) {
+    if (isOpen && !previousOpenRef.current) {
+      setFormData(INITIAL_FORM_DATA);
+      setFormError("");
+      setCategoryError("");
+    }
+
+    previousOpenRef.current = isOpen;
+  }, [isOpen]);
+
+  // Update categories when supplied by parent.
+  useEffect(() => {
+    if (propCategories.length > 0) {
       setCategories(propCategories);
-      if (!formData.categoryId && propCategories[0]) {
-        setFormData((prev) => ({
+
+      setFormData(prev => {
+        const existing = propCategories.find(
+          cat => cat.id === prev.categoryId
+        );
+
+        if (existing) {
+          return {
+            ...prev,
+            category: existing.name
+          };
+        }
+
+        return {
           ...prev,
           category: propCategories[0].name,
           categoryId: propCategories[0].id
-        }));
-      }
-    } else {
-      fetchCategories();
+        };
+      });
     }
-  }, [propCategories, isOpen]);
+  }, [propCategories]);
 
-  const fetchCategories = async () => {
+  // Fetch categories only when necessary.
+  const fetchCategories = useCallback(async () => {
+    if (!isOpen || isFetchingRef.current || propCategories.length > 0) {
+      return;
+    }
+
+    isFetchingRef.current = true;
+    setCategoriesLoading(true);
+    setCategoryError("");
+
     try {
       const res = await ApiService.getCategories();
-      if (res?.data?.success && res.data.data) {
-        const fetchedCats = res.data.data;
-        setCategories(fetchedCats);
-        if (fetchedCats.length > 0 && !formData.categoryId) {
-          setFormData((prev) => ({
+
+      if (res?.data?.success && Array.isArray(res.data.data)) {
+        const fetchedCategories = res.data.data;
+
+        setCategories(fetchedCategories);
+
+        setFormData(prev => {
+          const existing = fetchedCategories.find(
+            cat => cat.id === prev.categoryId
+          );
+
+          if (existing) {
+            return {
+              ...prev,
+              category: existing.name
+            };
+          }
+
+          return {
             ...prev,
-            category: fetchedCats[0].name,
-            categoryId: fetchedCats[0].id
-          }));
+            category: fetchedCategories[0]?.name || "",
+            categoryId: fetchedCategories[0]?.id || ""
+          };
+        });
+
+        if (fetchedCategories.length === 0) {
+          setCategoryError("No categories found. Please add categories first.");
         }
+      } else {
+        setCategoryError(
+          res?.data?.message || "Unable to load categories."
+        );
       }
-    } catch (err) {
-      console.error("Failed to load categories in AddScrapModal:", err);
+    } catch (error) {
+      console.error("Failed to load categories:", error);
+
+      const status = error?.response?.status;
+
+      if (status === 429) {
+        setCategoryError(
+          "Too many category requests. Please wait a moment and retry."
+        );
+      } else {
+        setCategoryError(
+          error?.response?.data?.message ||
+          "Failed to load categories. Please try again."
+        );
+      }
+    } finally {
+      isFetchingRef.current = false;
+      setCategoriesLoading(false);
     }
-  };
+  }, [isOpen, propCategories]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    if (propCategories.length > 0) {
+      setCategories(propCategories);
+      return;
+    }
+
+    fetchCategories();
+  }, [isOpen, propCategories, fetchCategories]);
 
   if (!isOpen) return null;
 
-  const handleCategoryChange = (e) => {
-    const selectedVal = e.target.value;
-    const catObj = categories.find(
-      (c) => c.id === selectedVal || c.name.toLowerCase() === selectedVal.toLowerCase()
-    );
-    setFormData((prev) => ({
+  const updateField = (field, value) => {
+    setFormData(prev => ({
       ...prev,
-      categoryId: catObj?.id || selectedVal,
-      category: catObj?.name || selectedVal
+      [field]: value
     }));
   };
 
+  const handleCategoryChange = (e) => {
+    const selectedId = e.target.value;
+
+    const selectedCategory = categories.find(
+      cat => cat.id === selectedId
+    );
+
+    setFormData(prev => ({
+      ...prev,
+      categoryId: selectedCategory?.id || "",
+      category: selectedCategory?.name || ""
+    }));
+  };
 
   const handleImageFileChange = (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        setFormData((prev) => ({ ...prev, imageUrl: reader.result }));
-      };
-      reader.readAsDataURL(file);
+    const file = e.target.files?.[0];
+
+    if (!file) return;
+
+    setFormError("");
+
+    if (!file.type.startsWith("image/")) {
+      setFormError("Please select a valid image file.");
+      e.target.value = "";
+      return;
+    }
+
+    if (file.size > MAX_IMAGE_SIZE) {
+      setFormError("Image size must not exceed 5 MB.");
+      e.target.value = "";
+      return;
+    }
+
+    const reader = new FileReader();
+
+    reader.onload = () => {
+      updateField("imageUrl", reader.result);
+    };
+
+    reader.onerror = () => {
+      setFormError("Unable to read the selected image.");
+    };
+
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemoveImage = () => {
+    updateField("imageUrl", "");
+
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
     }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (isSubmitting) return;
+
     setFormError("");
 
-    if (!formData.material.trim()) {
-      setFormError("Please enter the material name / description");
-      return;
-    }
-    if (!formData.weight || parseFloat(formData.weight) <= 0) {
-      setFormError("Please enter a valid weight quantity");
+    const material = formData.material.trim();
+    const quantity = Number(formData.weight);
+
+    if (!material) {
+      setFormError("Please enter the material name / description.");
       return;
     }
 
-    const rawQtyInput = parseFloat(formData.weight) || 0;
-    const rawWeightKg = formData.unit === "MT" ? rawQtyInput * 1000 : rawQtyInput;
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      setFormError("Please enter a valid weight quantity.");
+      return;
+    }
+
+    if (!formData.categoryId) {
+      setFormError("Please select a valid scrap category.");
+      return;
+    }
+
+    const selectedCategory = categories.find(
+      cat => cat.id === formData.categoryId
+    );
+
+    if (!selectedCategory) {
+      setFormError("Selected category is invalid. Please select again.");
+      return;
+    }
+
+    const totalQuantityKg =
+      formData.unit === "MT" ? quantity * 1000 : quantity;
+
+    if (!Number.isFinite(totalQuantityKg)) {
+      setFormError("Invalid quantity conversion.");
+      return;
+    }
+
+    const payload = {
+      categoryId: selectedCategory.id,
+      description: material,
+      totalQuantityKg,
+      condition: formData.condition || "Grade A",
+      locationLabel:
+        formData.location.trim() ||
+        (isDealer ? "Yard Storage" : "Factory Bay")
+    };
 
     setIsSubmitting(true);
 
     try {
-      const payload = {
-        categoryId: formData.categoryId || (categories[0]?.id || undefined),
-        description: formData.material.trim(),
-        totalQuantityKg: rawWeightKg,
-        condition: formData.condition || "Grade A",
-        locationLabel: formData.location.trim() || (role === "DEALER" ? "Yard Storage" : "Factory Bay")
-      };
-
       const res = await ApiService.createScrap(payload);
 
       if (res?.data?.success) {
-        if (onSuccess) {
-          onSuccess(res.data.data);
-        }
+        onSuccess?.(res.data.data);
+
+        setFormData(INITIAL_FORM_DATA);
+        setFormError("");
+
         onClose();
       } else {
-        setFormError(res?.data?.message || "Failed to create scrap inventory record.");
+        setFormError(
+          res?.data?.message ||
+          "Failed to create scrap inventory record."
+        );
       }
-    } catch (err) {
-      console.error("Error submitting scrap record:", err);
-      setFormError(err?.response?.data?.message || "Failed to save scrap. Please try again.");
+    } catch (error) {
+      console.error("Error submitting scrap record:", error);
+
+      const status = error?.response?.status;
+
+      if (status === 400) {
+        setFormError(
+          error?.response?.data?.message ||
+          "Invalid scrap information. Please verify the entered details."
+        );
+      } else if (status === 429) {
+        setFormError("Too many requests. Please wait and try again.");
+      } else {
+        setFormError(
+          error?.response?.data?.message ||
+          "Failed to save scrap. Please try again."
+        );
+      }
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const isDealer = role === "DEALER";
+  const availableCategories = categories.filter(
+    cat => cat?.id && cat?.name
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity animate-in fade-in"
-        onClick={onClose}
+        className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+        onClick={() => !isSubmitting && onClose()}
       />
 
-      {/* Slide-over Drawer */}
-      <div className="relative w-full max-w-2xl bg-white h-full shadow-2xl p-5 sm:p-7 flex flex-col z-10 animate-in slide-in-from-right duration-200 border-l border-slate-200 text-left font-sans overflow-y-auto">
+      <div className="relative z-10 flex h-full w-full max-w-2xl flex-col overflow-y-auto border-l border-slate-200 bg-white p-5 text-left shadow-2xl sm:p-7">
+
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-200/80 mb-5">
+        <div className="mb-5 flex items-center justify-between border-b border-slate-200 pb-4">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer shrink-0"
-              title="Back"
+              disabled={isSubmitting}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft size={16} />
             </button>
+
             <div>
-              <h2 className="text-lg font-bold text-slate-900 leading-tight">
+              <h2 className="text-lg font-bold text-slate-900">
                 Add Scrap Inventory ({isDealer ? "Dealer Yard" : "Industry Plant"})
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+
+              <p className="mt-0.5 text-xs text-slate-500">
                 {isDealer
                   ? "Log scrap purchased or collected into your yard stock"
                   : "Log factory scrap output available for listing and sale"}
               </p>
             </div>
           </div>
-          <span
-            className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
-              isDealer
-                ? "bg-amber-50 text-amber-800 border-amber-200"
-                : "bg-blue-50 text-blue-800 border-blue-200"
-            }`}
-          >
-            {isDealer ? "DEALER ROLE" : "INDUSTRY ROLE"}
+
+          <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700">
+            {role} ROLE
           </span>
         </div>
 
-        {/* Error Alert */}
+        {/* Error */}
         {formError && (
-          <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
-            <Info className="w-4 h-4 shrink-0" />
-            <span>{formError}</span>
+          <div className="mb-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">
+            <Info size={16} className="shrink-0" />
+            {formError}
           </div>
         )}
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="space-y-5 flex-1 flex flex-col justify-between">
+        <form
+          onSubmit={handleSubmit}
+          className="flex flex-1 flex-col justify-between space-y-5"
+        >
           <div className="space-y-4">
-            {/* Category Select */}
+
+            {/* Category */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              <label className="mb-1.5 block text-xs font-bold text-slate-700">
                 Scrap Category *
               </label>
-              <select
-                value={formData.categoryId || formData.category}
-                onChange={handleCategoryChange}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs cursor-pointer"
-              >
-                {/* Standard categories */}
-                {["Steel", "Copper", "Aluminium", "Plastic", "Electronic Waste", "Rubber", "Paper", "Textile", "Ferrous", "Non-Ferrous", "Machinery"].map((catName) => {
-                  const dbMatch = categories?.find((c) => c.name.toLowerCase() === catName.toLowerCase());
-                  return (
-                    <option key={catName} value={dbMatch ? dbMatch.id : catName}>
-                      {catName}
-                    </option>
-                  );
-                })}
-                {/* Any additional custom database categories */}
-                {categories?.filter((cat) => 
-                  !["steel", "copper", "aluminium", "plastic", "electronic waste", "rubber", "paper", "textile", "ferrous", "non-ferrous", "machinery"].includes(cat.name.toLowerCase())
-                ).map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
 
+              <div className="flex gap-2">
+                <select
+                  value={formData.categoryId}
+                  onChange={handleCategoryChange}
+                  disabled={categoriesLoading || availableCategories.length === 0}
+                  required
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-800 disabled:bg-slate-100"
+                >
+                  <option value="">
+                    {categoriesLoading
+                      ? "Loading categories..."
+                      : "Select category"}
+                  </option>
+
+                  {availableCategories.map(cat => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={fetchCategories}
+                  disabled={categoriesLoading || propCategories.length > 0}
+                  title="Retry category loading"
+                  className="rounded-xl border border-slate-300 px-3 text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {categoriesLoading ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <RefreshCw size={16} />
+                  )}
+                </button>
+              </div>
+
+              {categoryError && (
+                <p className="mt-2 text-xs text-rose-600">
+                  {categoryError}
+                </p>
+              )}
             </div>
 
-            {/* Material Name */}
+            {/* Material */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              <label className="mb-1.5 block text-xs font-bold text-slate-700">
                 Material Description / Specification *
               </label>
+
               <input
                 type="text"
                 placeholder="e.g. MS Steel Heavy Melting Scrap (HMS 1&2)"
                 value={formData.material}
-                onChange={(e) => setFormData({ ...formData, material: e.target.value })}
+                onChange={e => updateField("material", e.target.value)}
                 required
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs"
+                maxLength={500}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs font-semibold focus:ring-2 focus:ring-blue-500"
               />
             </div>
 
-            {/* Weight & Unit */}
+            {/* Quantity */}
             <div className="grid grid-cols-3 gap-3">
               <div className="col-span-2">
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                <label className="mb-1.5 block text-xs font-bold text-slate-700">
                   Quantity *
                 </label>
+
                 <input
                   type="number"
                   step="0.01"
-                  min="0.1"
+                  min="0.01"
                   placeholder="e.g. 25.5"
                   value={formData.weight}
-                  onChange={(e) => setFormData({ ...formData, weight: e.target.value })}
+                  onChange={e => updateField("weight", e.target.value)}
                   required
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs font-semibold"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                <label className="mb-1.5 block text-xs font-bold text-slate-700">
                   Unit
                 </label>
+
                 <select
                   value={formData.unit}
-                  onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs cursor-pointer"
+                  onChange={e => updateField("unit", e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold"
                 >
-                  <option value="MT">MT (Metric Ton)</option>
-                  <option value="kg">kg (Kilogram)</option>
+                  <option value="MT">MT</option>
+                  <option value="kg">kg</option>
                 </select>
               </div>
             </div>
 
-            {/* Condition & Location */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <p className="text-xs text-slate-500">
+              Stored quantity: {
+                formData.weight && Number(formData.weight) > 0
+                  ? (
+                      formData.unit === "MT"
+                        ? Number(formData.weight) * 1000
+                        : Number(formData.weight)
+                    ).toLocaleString("en-IN") + " kg"
+                  : "—"
+              }
+            </p>
+
+            {/* Condition and Location */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                <label className="mb-1.5 block text-xs font-bold text-slate-700">
                   Material Condition / Grade
                 </label>
+
                 <select
                   value={formData.condition}
-                  onChange={(e) => setFormData({ ...formData, condition: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs cursor-pointer"
+                  onChange={e => updateField("condition", e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold"
                 >
                   <option value="Grade A">Grade A (Premium / Clean)</option>
                   <option value="Grade B">Grade B (Standard)</option>
@@ -288,75 +525,110 @@ const AddScrapModal = ({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                <label className="mb-1.5 block text-xs font-bold text-slate-700">
                   Location / Yard Bay
                 </label>
+
                 <input
                   type="text"
-                  placeholder={isDealer ? "e.g. Yard B - Section 4" : "e.g. Warehouse A - Bay 3"}
+                  placeholder={
+                    isDealer
+                      ? "e.g. Yard B - Section 4"
+                      : "e.g. Warehouse A - Bay 3"
+                  }
                   value={formData.location}
-                  onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs"
+                  onChange={e => updateField("location", e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs font-semibold"
                 />
               </div>
             </div>
 
-            {/* Image Attachment (Optional) */}
+            {/* Image */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              <label className="mb-1.5 block text-xs font-bold text-slate-700">
                 Scrap Photo (Optional)
               </label>
+
               <div
                 onClick={() => fileInputRef.current?.click()}
-                className="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center hover:bg-slate-50 transition-colors cursor-pointer"
+                className="cursor-pointer rounded-xl border-2 border-dashed border-slate-300 p-4 text-center hover:bg-slate-50"
               >
                 <input
                   type="file"
                   ref={fileInputRef}
                   onChange={handleImageFileChange}
-                  accept="image/*"
+                  accept="image/png,image/jpeg,image/webp"
                   className="hidden"
                 />
+
                 {formData.imageUrl ? (
                   <div className="flex items-center justify-center gap-3">
                     <img
                       src={formData.imageUrl}
-                      alt="Preview"
-                      className="w-12 h-12 rounded-lg object-cover border border-slate-200"
+                      alt="Scrap preview"
+                      className="h-12 w-12 rounded-lg border object-cover"
                     />
-                    <span className="text-xs font-medium text-emerald-600 flex items-center gap-1">
-                      <CheckCircle2 className="w-4 h-4" /> Photo Attached
+
+                    <span className="flex items-center gap-1 text-xs font-medium text-emerald-600">
+                      <CheckCircle2 size={16} />
+                      Photo attached
                     </span>
+
+                    <button
+                      type="button"
+                      onClick={e => {
+                        e.stopPropagation();
+                        handleRemoveImage();
+                      }}
+                      className="text-xs font-semibold text-rose-600"
+                    >
+                      Remove
+                    </button>
                   </div>
                 ) : (
                   <div className="flex flex-col items-center gap-1.5 text-slate-500">
-                    <Upload className="w-5 h-5 text-slate-400" />
-                    <span className="text-xs font-medium">Click to upload photo</span>
-                    <span className="text-[10px] text-slate-400">PNG, JPG up to 5MB</span>
+                    <ImageIcon size={20} />
+                    <span className="text-xs font-medium">
+                      Click to upload photo
+                    </span>
+                    <span className="text-[10px] text-slate-400">
+                      PNG, JPG, WEBP up to 5MB
+                    </span>
                   </div>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Action Buttons */}
-          <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3 mt-6">
+          {/* Actions */}
+          <div className="mt-6 flex items-center justify-end gap-3 border-t border-slate-200 pt-4">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-xs hover:bg-slate-100 transition-colors cursor-pointer"
+              className="rounded-xl border border-slate-300 px-5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
             >
               Cancel
             </button>
 
             <button
               type="submit"
-              disabled={isSubmitting}
-              className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold text-xs shadow-md transition-all flex items-center gap-2 cursor-pointer disabled:opacity-60"
+              disabled={
+                isSubmitting ||
+                categoriesLoading ||
+                availableCategories.length === 0
+              }
+              className="flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <Save className="w-4 h-4" />
-              {isSubmitting ? "Saving to Database..." : "Save Scrap Inventory"}
+              {isSubmitting ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : (
+                <Save size={16} />
+              )}
+
+              {isSubmitting
+                ? "Saving..."
+                : "Save Scrap Inventory"}
             </button>
           </div>
         </form>
@@ -366,4 +638,3 @@ const AddScrapModal = ({
 };
 
 export default AddScrapModal;
-

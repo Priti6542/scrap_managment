@@ -80,6 +80,9 @@ const BuyerMarketplace = () => {
   };
 
   const handleMakeOffer = (listing) => {
+    if (listing.sellingMode === "TENDER") {
+      return;
+    }
     // Navigate to quotation submission page
     navigate(`/buyer/submit-quotation?listingId=${listing.id}`);
   };
@@ -275,14 +278,16 @@ const BuyerMarketplace = () => {
 
                 {/* Action Button */}
                 <button
+                  type="button"
+                  disabled={listing.sellingMode === "TENDER"}
                   onClick={() => handleMakeOffer(listing)}
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm py-2.5 rounded-lg transition-colors"
+                  className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed text-white font-medium text-sm py-2.5 rounded-lg transition-colors"
                 >
                   {listing.sellingMode === "QUOTATION"
                     ? "Submit Quotation"
                     : listing.sellingMode === "AUCTION"
                     ? "Place Bid"
-                    : "Submit Tender"}
+                    : "Tender (Dealers Only)"}
                 </button>
               </div>
             </div>

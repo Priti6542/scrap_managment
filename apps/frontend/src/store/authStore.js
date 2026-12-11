@@ -1,63 +1,58 @@
 import { create } from "zustand";
 
 import {
+  getToken,
   getStoredUser,
   setStoredUser,
   setToken,
   clearSession,
 } from "../core/services/storage.service";
 
-const MOCK_USERS = {
-  SUPER_ADMIN: {
-    id: "admin-demo-id",
-    organisationId: null,
-    contactName: "Super Admin",
-    email: "admin@smartscrap.com",
-    phoneNumber: "9000000001",
-    role: "SUPER_ADMIN",
-    isActive: true,
-  },
+export function isJwtExpired(token) {
+  if (!token || typeof token !== "string") return true;
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return true;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(base64));
+    if (!payload?.exp) return false;
+    return Date.now() / 1000 >= payload.exp;
+  } catch {
+    return true;
+  }
+}
 
-  INDUSTRY: {
-    id: "industry-demo-id",
-    organisationId: "industry-org-id",
-    contactName: "Industry User",
-    email: "industry@smartscrap.com",
-    phoneNumber: "9000000002",
-    role: "INDUSTRY",
-    isActive: true,
-  },
+function getInitialAuthState() {
+  const token = getToken();
+  const user = getStoredUser();
 
-  DEALER: {
-    id: "dealer-demo-id",
-    organisationId: "dealer-org-id",
-    contactName: "Dealer User",
-    email: "dealer@smartscrap.com",
-    phoneNumber: "9000000003",
-    role: "DEALER",
-    isActive: true,
-  },
+  if (!token || !user || !user.role || isJwtExpired(token)) {
+    clearSession();
+    return { user: null, token: null };
+  }
 
-  BUYER: {
-    id: "buyer-demo-id",
-    organisationId: "buyer-org-id",
-    contactName: "Buyer User",
-    email: "buyer@smartscrap.com",
-    phoneNumber: "9000000004",
-    role: "BUYER",
-    isActive: true,
-  },
-};
+  return { user, token };
+}
+
+const initialState = getInitialAuthState();
 
 export const useAuthStore = create((set) => ({
-  user: getStoredUser(),
+  user: initialState.user,
+  token: initialState.token,
 
   login: ({ user, token }) => {
+    if (!user || !token || isJwtExpired(token)) {
+      clearSession();
+      set({ user: null, token: null });
+      return;
+    }
+
     setToken(token);
     setStoredUser(user);
 
     set({
       user,
+      token,
     });
   },
 
@@ -66,19 +61,7 @@ export const useAuthStore = create((set) => ({
 
     set({
       user: null,
-    });
-  },
-
-  // Temporary role switcher for frontend testing
-  setMockRole: (role) => {
-    const mockUser = MOCK_USERS[role];
-
-    if (!mockUser) return;
-
-    setStoredUser(mockUser);
-
-    set({
-      user: mockUser,
+      token: null,
     });
   },
 }));

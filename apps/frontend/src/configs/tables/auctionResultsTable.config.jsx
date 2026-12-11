@@ -1,12 +1,13 @@
-// Industry Auctions "Results" tab — closed auctions table config.
-// Still mock data (IndustryAuctions.jsx) — no auction backend exists yet.
-
 import StatusBadge from "../../components/common/StatusBadge";
 
-const RESULT_VARIANTS = { Completed: "success", Pending: "warning", Rejected: "danger" };
+const RESULT_VARIANTS = {
+  CLOSED_WITH_WINNER: "success",
+  CLOSED_NO_WINNER: "warning",
+  CANCELLED: "danger",
+};
 
 const inr = new Intl.NumberFormat("en-IN");
-const money = (value) => `₹${inr.format(value)}`;
+const money = (value) => (value !== null && value !== undefined ? `₹${inr.format(Number(value))}` : "—");
 
 export const auctionResultsColumns = [
   {
@@ -16,31 +17,31 @@ export const auctionResultsColumns = [
       <div>
         <p className="text-sm font-semibold text-card-foreground">{row.original.title}</p>
         <p className="text-xs text-muted-foreground">
-          {row.original.id} · {row.original.weight}
+          {row.original.shortId} · {row.original.quantityLabel}
         </p>
       </div>
     ),
   },
   { accessorKey: "winner", header: "WINNER" },
   {
-    accessorKey: "reserve",
-    header: "RESERVE",
+    accessorKey: "reservePricePerKg",
+    header: "RESERVE / KG",
     Cell: ({ cell }) => money(cell.getValue()),
   },
   {
-    accessorKey: "final",
-    header: "FINAL PRICE",
+    accessorKey: "finalPricePerKg",
+    header: "WINNING / KG",
     Cell: ({ row }) => (
       <span
         className={`font-semibold ${
-          row.original.final >= row.original.reserve ? "text-success" : "text-destructive"
+          row.original.status === "CLOSED_WITH_WINNER" ? "text-success" : "text-muted-foreground"
         }`}
       >
-        {money(row.original.final)}
+        {money(row.original.finalPricePerKg)}
       </span>
     ),
   },
-  { accessorKey: "closed", header: "CLOSED" },
+  { accessorKey: "closedLabel", header: "CLOSED" },
   {
     accessorKey: "status",
     header: "STATUS",
@@ -48,7 +49,12 @@ export const auctionResultsColumns = [
     filterSelectOptions: Object.keys(RESULT_VARIANTS),
     Cell: ({ cell }) => {
       const status = cell.getValue();
-      return <StatusBadge label={status} variant={RESULT_VARIANTS[status]} />;
+      return (
+        <StatusBadge
+          label={String(status || "").replaceAll("_", " ")}
+          variant={RESULT_VARIANTS[status] || "neutral"}
+        />
+      );
     },
   },
 ];

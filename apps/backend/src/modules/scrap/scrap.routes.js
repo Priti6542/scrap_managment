@@ -13,10 +13,10 @@ router.use(requireAuth);
 router.post('/', allowRoles('INDUSTRY', 'DEALER'), validateCreateScrap, scrapController.addScrap);
 
 // 2. View/List Scrap
-router.get('/', scrapController.getScraps);
+router.get('/', allowRoles('INDUSTRY', 'DEALER'), scrapController.getScraps);
 
 // 3. View Scrap by ID
-router.get('/:id', scrapController.getScrapById);
+router.get('/:id', allowRoles('INDUSTRY', 'DEALER'), scrapController.getScrapById);
 
 // 4. Update Scrap
 router.put('/:id', allowRoles('INDUSTRY', 'DEALER'), validateUpdateScrap, scrapController.updateScrap);

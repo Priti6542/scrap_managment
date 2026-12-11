@@ -37,6 +37,7 @@ import IndustryInventory from "../pages/industry/IndustryInventory";
 import MyListings from "../pages/industry/MyListings";
 import IndustrySettings from "../pages/industry/Settings";
 import IndustryAuctions from "../pages/industry/IndustryAuctions";
+import IndustryTenders from "../pages/industry/IndustryTenders";
 import IndustryMarketplace from "../pages/industry/IndustryMarketplace";
 import IndustryNotification from "../pages/industry/Notification";
 import IndustryQuotation from "../pages/industry/Quotation";
@@ -52,6 +53,8 @@ import ScrapInventory from "../pages/dealer/ScrapInventory";
 import LiveAuctions from "../pages/dealer/LiveAuction";
 import MyBids from "../pages/dealer/MyBids";
 import WonAuctions from "../pages/dealer/WonAuction";
+import DealerTenders from "../pages/dealer/DealerTenders";
+import MyTenderSubmissions from "../pages/dealer/MyTenderSubmissions";
 import Orders from "../pages/dealer/Orders";
 import DealerReports from "../pages/dealer/DealerReports";
 import DealerQuotation from "../pages/dealer/DealerQuotation";
@@ -88,11 +91,11 @@ const AppRoutes = () => {
         {/* ================= SUPER ADMIN ================= */}
 
         <Route
-          // element={
-          //   <ProtectedRoute
-          //     allowedRoles={[USER_ROLES.SUPER_ADMIN]}
-          //   />
-          // }
+          element={
+            <ProtectedRoute
+              allowedRoles={[USER_ROLES.SUPER_ADMIN]}
+            />
+          }
         >
           <Route
             path={RoutePath.ADMIN_DASHBOARD}
@@ -148,11 +151,11 @@ const AppRoutes = () => {
         {/* ================= INDUSTRY ================= */}
 
         <Route
-          // element={
-          //   <ProtectedRoute
-          //     allowedRoles={[USER_ROLES.INDUSTRY]}
-          //   />
-          // }
+          element={
+            <ProtectedRoute
+              allowedRoles={[USER_ROLES.INDUSTRY]}
+            />
+          }
         >
           <Route
             path={RoutePath.INDUSTRY_DASHBOARD}
@@ -189,6 +192,11 @@ const AppRoutes = () => {
             element={<IndustryAuctions />}
           />
 
+           <Route
+            path={RoutePath.INDUSTRY_TENDERS}
+            element={<IndustryTenders />}
+          />
+
           <Route
             path={RoutePath.INDUSTRY_DEALER_MARKETPLACE}
             element={<IndustryMarketplace />}
@@ -205,11 +213,11 @@ const AppRoutes = () => {
         {/* ================= DEALER ================= */}
 
         <Route
-          // element={
-          //   <ProtectedRoute
-          //     allowedRoles={[USER_ROLES.DEALER]}
-          //   />
-          // }
+          element={
+            <ProtectedRoute
+              allowedRoles={[USER_ROLES.DEALER]}
+            />
+          }
         >
           <Route
             path={RoutePath.DEALER_DASHBOARD}
@@ -262,6 +270,16 @@ const AppRoutes = () => {
           />
 
            <Route
+            path={RoutePath.DEALER_TENDERS}
+            element={<DealerTenders />}
+          />
+
+           <Route
+            path={RoutePath.DEALER_MY_TENDER_SUBMISSIONS}
+            element={<MyTenderSubmissions />}
+          />
+
+           <Route
             path={RoutePath.DEALER_ORDERS}
             element={<Orders />}
           />
@@ -280,11 +298,11 @@ const AppRoutes = () => {
         {/* ================= BUYER ================= */}
 
         <Route
-          // element={
-          //   <ProtectedRoute
-          //     allowedRoles={[USER_ROLES.BUYER]}
-          //   />
-          // }
+          element={
+            <ProtectedRoute
+              allowedRoles={[USER_ROLES.BUYER]}
+            />
+          }
         >
           <Route
             path={RoutePath.BUYER_DASHBOARD}

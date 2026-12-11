@@ -6,6 +6,14 @@ const VALID_SELLING_MODES = [
   "TENDER",
 ];
 
+const PUBLIC_OWNER_SELECT = {
+  id: true,
+  companyName: true,
+  businessType: true,
+  city: true,
+  state: true,
+};
+
 const notFoundError = () => {
   const error = new Error("Listing not found");
   error.statusCode = 404;
@@ -135,6 +143,8 @@ export const getListingsService = async ({
   sellingMode,
   categoryId,
   ownerId,
+  viewerOrganisationId,
+  viewerRole,
   page = 1,
   limit = 10,
 }) => {
@@ -158,6 +168,39 @@ export const getListingsService = async ({
 
   if (ownerId) {
     scrapRecordWhere.ownerId = ownerId;
+  } else if (viewerRole !== "SUPER_ADMIN") {
+    // Public/marketplace listing queries must never return DRAFT listings
+    if (status === "DRAFT") {
+      return {
+        listings: [],
+        pagination: {
+          page: Number(page),
+          limit: Number(limit),
+          total: 0,
+          totalPages: 0,
+        },
+      };
+    }
+
+    if (viewerRole === "DEALER" || viewerRole === "BUYER") {
+      if (status && status !== "PUBLISHED") {
+        return {
+          listings: [],
+          pagination: {
+            page: Number(page),
+            limit: Number(limit),
+            total: 0,
+            totalPages: 0,
+          },
+        };
+      }
+      where.status = "PUBLISHED";
+      scrapRecordWhere.owner = {
+        businessType: viewerRole === "DEALER" ? "INDUSTRY" : "DEALER",
+      };
+    } else if (!status) {
+      where.status = { not: "DRAFT" };
+    }
   }
 
   if (Object.keys(scrapRecordWhere).length > 0) {
@@ -177,6 +220,9 @@ export const getListingsService = async ({
           include: {
             category: true,
             images: true,
+            owner: {
+              select: PUBLIC_OWNER_SELECT,
+            },
           },
         },
       },
@@ -201,7 +247,11 @@ export const getListingsService = async ({
 // ─── Get Listing By ID ──────────────────────────────────────────────────────────
 
 
-export const getListingByIdService = async (listingId) => {
+export const getListingByIdService = async (
+  listingId,
+  viewerOrganisationId,
+  viewerRole
+) => {
   const listing = await prisma.listing.findUnique({
     where: {
       id: listingId,
@@ -211,13 +261,26 @@ export const getListingByIdService = async (listingId) => {
         include: {
           category: true,
           images: true,
+          owner: {
+            select: PUBLIC_OWNER_SELECT,
+          },
         },
       },
     },
   });
 
   if (!listing) {
-    throw new Error("Listing not found");
+    throw notFoundError();
+  }
+
+  if (
+    listing.status === "DRAFT" &&
+    viewerRole !== "SUPER_ADMIN" &&
+    listing.scrapRecord.ownerId !== viewerOrganisationId
+  ) {
+    const error = new Error("You do not have permission to view this draft listing");
+    error.statusCode = 403;
+    throw error;
   }
 
   return listing;

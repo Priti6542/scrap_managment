@@ -39,16 +39,16 @@ export const getScraps = async (req, res) => {
 export const getScrapById = async (req, res) => {
   try {
     const organisationId = req.user.organisationId;
-    const scrap = await scrapService.getScrapById(req.params.id, organisationId);
-    
-    if (!scrap) {
-      return res.status(404).json({ success: false, message: 'Scrap not found' });
+    if (!organisationId) {
+      return res.status(403).json({ success: false, message: 'User must belong to an organisation' });
     }
-    
+
+    const scrap = await scrapService.getScrapById(req.params.id, organisationId);
+
     res.status(200).json({ success: true, data: scrap });
   } catch (error) {
     console.error('Error fetching scrap by ID:', error);
-    res.status(400).json({ success: false, message: error.message });
+    res.status(error.statusCode || 400).json({ success: false, message: error.message });
   }
 };
 
@@ -56,6 +56,10 @@ export const getScrapById = async (req, res) => {
 export const updateScrap = async (req, res) => {
   try {
     const organisationId = req.user.organisationId;
+    if (!organisationId) {
+      return res.status(403).json({ success: false, message: 'User must belong to an organisation' });
+    }
+
     const updatedScrap = await scrapService.updateScrap(req.params.id, req.body, organisationId);
     
     res.status(200).json({ success: true, data: updatedScrap, message: 'Scrap updated successfully' });
@@ -69,6 +73,10 @@ export const updateScrap = async (req, res) => {
 export const deleteScrap = async (req, res) => {
   try {
     const organisationId = req.user.organisationId;
+    if (!organisationId) {
+      return res.status(403).json({ success: false, message: 'User must belong to an organisation' });
+    }
+
     await scrapService.deleteScrap(req.params.id, organisationId);
     
     res.status(200).json({ success: true, message: 'Scrap deleted successfully' });

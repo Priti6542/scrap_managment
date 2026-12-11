@@ -145,7 +145,7 @@ class ServerUrl {
   // AUCTION
   // =========================================================
 
-  static API_MODULE_AUCTION = "auction";
+  static API_MODULE_AUCTION = "marketplace/auctions";
 
   static API_GET_AUCTIONS =
     `${ServerUrl.API_MODULE_AUCTION}`;
@@ -153,17 +153,65 @@ class ServerUrl {
   static API_GET_AUCTION_BY_ID = (id) =>
     `${ServerUrl.API_MODULE_AUCTION}/${id}`;
 
+  static API_CREATE_AUCTION =
+    `${ServerUrl.API_MODULE_AUCTION}`;
+
+  static API_START_AUCTION = (id) =>
+    `${ServerUrl.API_MODULE_AUCTION}/${id}/start`;
+
+  static API_CLOSE_AUCTION = (id) =>
+    `${ServerUrl.API_MODULE_AUCTION}/${id}/close`;
+
+  static API_CANCEL_AUCTION = (id) =>
+    `${ServerUrl.API_MODULE_AUCTION}/${id}/cancel`;
+
+  static API_PLACE_BID = (id) =>
+    `${ServerUrl.API_MODULE_AUCTION}/${id}/bid`;
+
+  static API_GET_MY_BIDS =
+    `${ServerUrl.API_MODULE_AUCTION}/my-bids`;
+
+  static API_GET_WON_AUCTIONS =
+    `${ServerUrl.API_MODULE_AUCTION}/won`;
+
   // =========================================================
   // TENDER
   // =========================================================
 
-  static API_MODULE_TENDER = "tender";
+  static API_MODULE_TENDER = "marketplace/tenders";
 
   static API_GET_TENDERS =
     `${ServerUrl.API_MODULE_TENDER}`;
 
   static API_GET_TENDER_BY_ID = (id) =>
     `${ServerUrl.API_MODULE_TENDER}/${id}`;
+
+  static API_CREATE_TENDER =
+    `${ServerUrl.API_MODULE_TENDER}`;
+
+  static API_PUBLISH_TENDER = (id) =>
+    `${ServerUrl.API_MODULE_TENDER}/${id}/publish`;
+
+  static API_START_TENDER = (id) =>
+    `${ServerUrl.API_MODULE_TENDER}/${id}/start`;
+
+  static API_CLOSE_TENDER = (id) =>
+    `${ServerUrl.API_MODULE_TENDER}/${id}/close`;
+
+  static API_CANCEL_TENDER = (id) =>
+    `${ServerUrl.API_MODULE_TENDER}/${id}/cancel`;
+
+  static API_SUBMIT_TENDER_OFFER = (id) =>
+    `${ServerUrl.API_MODULE_TENDER}/${id}/submissions`;
+
+  static API_GET_MY_TENDER_SUBMISSIONS =
+    `${ServerUrl.API_MODULE_TENDER}/my-submissions`;
+
+  static API_EVALUATE_TENDER_SUBMISSION = (id, submissionId) =>
+    `${ServerUrl.API_MODULE_TENDER}/${id}/submissions/${submissionId}/evaluate`;
+
+  static API_AWARD_TENDER = (id) =>
+    `${ServerUrl.API_MODULE_TENDER}/${id}/award`;
 
   // =========================================================
   // ADMIN

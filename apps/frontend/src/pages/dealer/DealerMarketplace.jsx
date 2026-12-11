@@ -1,22 +1,29 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, Package, MapPin, IndianRupee, Clock, Loader2, ShoppingCart } from "lucide-react";
+import {
+  Search,
+  Package,
+  MapPin,
+  Clock,
+  Loader2,
+  ShoppingCart,
+  AlertCircle,
+} from "lucide-react";
 import ApiService from "../../core/services/api.service";
 
 const DealerMarketplace = () => {
   const navigate = useNavigate();
   const [listings, setListings] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [sellingMode, setSellingMode] = useState("all");
 
-  useEffect(() => {
-    loadListings();
-  }, [selectedCategory, sellingMode]);
-
-  const loadListings = async () => {
+  const loadListings = useCallback(async () => {
     setIsLoading(true);
+    setError(null);
     try {
       const params = {
         status: "PUBLISHED",
@@ -32,17 +39,50 @@ const DealerMarketplace = () => {
 
       const response = await ApiService.getListings(params);
 
-      
       if (response?.data?.success) {
-        setListings(response.data.data || []);
+        const industryListings = (response.data.data || []).filter(
+          (listing) =>
+            listing.status === "PUBLISHED" &&
+            listing.scrapRecord?.owner?.businessType === "INDUSTRY"
+        );
+        setListings(industryListings);
+      } else {
+        setListings([]);
+        setError(response?.data?.message || "Failed to load marketplace listings.");
       }
-    } catch (error) {
-      console.error("Failed to load marketplace listings:", error);
+    } catch (err) {
+      console.error("Failed to load marketplace listings:", err);
       setListings([]);
+      setError(
+        err?.response?.data?.message || "Failed to load marketplace listings. Please try again."
+      );
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [selectedCategory, sellingMode]);
+
+  useEffect(() => {
+    let cancelled = false;
+    ApiService.getCategories()
+      .then((response) => {
+        if (!cancelled && response?.data?.success && Array.isArray(response.data.data)) {
+          setCategories(response.data.data);
+        }
+      })
+      .catch((err) => {
+        console.error("Failed to load categories:", err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadListings();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadListings]);
 
   const filteredListings = listings.filter((listing) => {
     const query = searchQuery.toLowerCase();
@@ -76,7 +116,10 @@ const DealerMarketplace = () => {
   };
 
   const handleMakeOffer = (listing) => {
-    // Navigate to quotation submission page
+    if (listing.sellingMode === "TENDER") {
+      navigate("/dealer/tenders");
+      return;
+    }
     navigate(`/dealer/submit-quotation?listingId=${listing.id}`);
   };
 
@@ -140,7 +183,11 @@ const DealerMarketplace = () => {
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="all">All Categories</option>
-              {/* Add dynamic categories here */}
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.name}
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -189,9 +236,26 @@ const DealerMarketplace = () => {
         </div>
       </div>
 
+      {/* Error State */}
+      {error && (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-6 mb-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+            <p className="text-sm text-red-700 font-medium">{error}</p>
+          </div>
+          <button
+            type="button"
+            onClick={loadListings}
+            className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Listings Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredListings.length === 0 ? (
+        {!error && filteredListings.length === 0 ? (
           <div className="col-span-full bg-white rounded-lg border border-gray-200 p-12 text-center">
             <Package className="w-16 h-16 text-gray-300 mx-auto mb-4" />
             <h3 className="text-lg font-semibold text-gray-900 mb-2">
@@ -264,8 +328,9 @@ const DealerMarketplace = () => {
 
                 {/* Action Button */}
                 <button
+                  type="button"
                   onClick={() => handleMakeOffer(listing)}
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm py-2.5 rounded-lg transition-colors"
+                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm py-2.5 rounded-lg transition-colors cursor-pointer"
                 >
                   {listing.sellingMode === "QUOTATION"
                     ? "Submit Quotation"
@@ -277,257 +342,6 @@ const DealerMarketplace = () => {
             </div>
           ))
         )}
-      </div>
-
-      {/* Quotation Modal */}
-      {isQuotationModalOpen && selectedListing && (
-        <QuotationModal
-          listing={selectedListing}
-          onClose={handleCloseModal}
-          onSubmit={handleSubmitQuotation}
-          isSubmitting={isSubmitting}
-        />
-      )}
-    </div>
-  );
-};
-
-// Quotation Submission Modal Component
-const QuotationModal = ({ listing, onClose, onSubmit, isSubmitting }) => {
-  const [formData, setFormData] = useState({
-    pricePerKg: listing.expectedPricePerKg || "",
-    quantityKg: listing.quantityKg || "",
-    paymentTerms: "DAYS_7",
-    note: "",
-    validUntil: "",
-  });
-
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
-  };
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    
-    // Validation
-    if (!formData.pricePerKg || formData.pricePerKg <= 0) {
-      alert("Please enter a valid price per kg");
-      return;
-    }
-    if (!formData.quantityKg || formData.quantityKg <= 0) {
-      alert("Please enter a valid quantity");
-      return;
-    }
-    if (parseFloat(formData.quantityKg) > listing.quantityKg) {
-      alert(`Quantity cannot exceed available quantity (${listing.quantityKg} kg)`);
-      return;
-    }
-
-    onSubmit(formData);
-  };
-
-  const totalValue = (parseFloat(formData.pricePerKg) || 0) * (parseFloat(formData.quantityKg) || 0);
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black bg-opacity-50">
-      <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-gray-200">
-          <div>
-            <h2 className="text-xl font-bold text-gray-900">Submit Quotation</h2>
-            <p className="text-sm text-gray-600 mt-1">
-              {listing.scrapRecord?.category?.name || "Scrap Material"}
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 transition-colors"
-          >
-            <X className="w-6 h-6" />
-          </button>
-        </div>
-
-        {/* Listing Details */}
-        <div className="p-6 bg-gray-50 border-b border-gray-200">
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              <p className="text-gray-600 mb-1">Available Quantity</p>
-              <p className="font-semibold text-gray-900">{listing.quantityKg} kg</p>
-            </div>
-            {listing.expectedPricePerKg && (
-              <div>
-                <p className="text-gray-600 mb-1">Expected Price/kg</p>
-                <p className="font-semibold text-gray-900">
-                  {new Intl.NumberFormat("en-IN", {
-                    style: "currency",
-                    currency: "INR",
-                    maximumFractionDigits: 0,
-                  }).format(listing.expectedPricePerKg)}
-                </p>
-              </div>
-            )}
-            <div>
-              <p className="text-gray-600 mb-1">Location</p>
-              <p className="font-semibold text-gray-900">
-                {listing.scrapRecord?.locationLabel || "Not specified"}
-              </p>
-            </div>
-            {listing.closesAt && (
-              <div>
-                <p className="text-gray-600 mb-1">Closes On</p>
-                <p className="font-semibold text-gray-900">
-                  {new Date(listing.closesAt).toLocaleDateString()}
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-6">
-          {/* Price per kg */}
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">
-              Your Offer Price (per kg) *
-            </label>
-            <div className="relative">
-              <IndianRupee className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input
-                type="number"
-                name="pricePerKg"
-                value={formData.pricePerKg}
-                onChange={handleChange}
-                required
-                min="1"
-                step="0.01"
-                className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="Enter your offer price"
-              />
-            </div>
-            <p className="mt-1 text-xs text-gray-500">
-              Expected: {listing.expectedPricePerKg ? `₹${listing.expectedPricePerKg.toLocaleString()}` : "Not set"}
-            </p>
-          </div>
-
-          {/* Quantity */}
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">
-              Quantity Required (kg) *
-            </label>
-            <div className="relative">
-              <Package className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input
-                type="number"
-                name="quantityKg"
-                value={formData.quantityKg}
-                onChange={handleChange}
-                required
-                min="1"
-                max={listing.quantityKg}
-                step="0.01"
-                className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="Enter quantity"
-              />
-            </div>
-            <p className="mt-1 text-xs text-gray-500">
-              Available: {listing.quantityKg} kg
-            </p>
-          </div>
-
-          {/* Total Value (Calculated) */}
-          {totalValue > 0 && (
-            <div className="p-4 bg-green-50 rounded-lg border border-green-200">
-              <p className="text-sm text-gray-600 mb-1">Total Quotation Value</p>
-              <p className="text-2xl font-bold text-green-600">
-                {new Intl.NumberFormat("en-IN", {
-                  style: "currency",
-                  currency: "INR",
-                  maximumFractionDigits: 0,
-                }).format(totalValue)}
-              </p>
-            </div>
-          )}
-
-          {/* Payment Terms */}
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">
-              Payment Terms *
-            </label>
-            <select
-              name="paymentTerms"
-              value={formData.paymentTerms}
-              onChange={handleChange}
-              required
-              className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="ADVANCE">Advance Payment</option>
-              <option value="ON_PICKUP">Payment on Pickup</option>
-              <option value="DAYS_15">15 Days Credit</option>
-              <option value="DAYS_30">30 Days Credit</option>
-              <option value="DAYS_45">45 Days Credit</option>
-            </select>
-          </div>
-
-          {/* Valid Until */}
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">
-              Quotation Valid Until (Optional)
-            </label>
-            <input
-              type="date"
-              name="validUntil"
-              value={formData.validUntil}
-              onChange={handleChange}
-              min={new Date().toISOString().split("T")[0]}
-              className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-
-          {/* Note to Seller */}
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">
-              Note to Seller (Optional)
-            </label>
-            <textarea
-              name="note"
-              value={formData.note}
-              onChange={handleChange}
-              rows={4}
-              className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-              placeholder="Add any additional details about payment terms, pickup schedule, transport arrangements, etc."
-            />
-          </div>
-
-          {/* Actions */}
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-gray-200">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSubmitting}
-              className="px-6 py-2.5 border border-gray-300 text-gray-700 font-medium rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="flex items-center gap-2 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg transition-colors disabled:opacity-50"
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Submitting...
-                </>
-              ) : (
-                <>
-                  <Send className="w-4 h-4" />
-                  Submit Quotation
-                </>
-              )}
-            </button>
-          </div>
-        </form>
       </div>
     </div>
   );

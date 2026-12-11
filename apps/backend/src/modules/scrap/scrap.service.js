@@ -1,8 +1,81 @@
 import prisma from '../../core/lib/prisma.js';
+import { Prisma } from '@prisma/client';
 
-const notFoundError = () => {
-  const error = new Error('Scrap record not found or unauthorized');
+const computeScrapStatus = (total, listed, available) => {
+  if (available.equals(0) && listed.equals(0)) return 'SOLD_OUT';
+  if (available.equals(0) && listed.greaterThan(0)) return 'FULLY_LISTED';
+  if (listed.greaterThan(0)) return 'PARTIALLY_LISTED';
+  return 'AVAILABLE';
+};
+
+/**
+ * Atomically reconciles ScrapRecord quantities and status inside an active transaction when a Sale is finalized.
+ */
+export const reconcileScrapOnSale = async (tx, scrapId, listingQuantityKg, saleQuantityKg) => {
+  const listingQty = new Prisma.Decimal(listingQuantityKg);
+  const saleQty = new Prisma.Decimal(saleQuantityKg);
+
+  if (saleQty.lessThanOrEqualTo(0) || listingQty.lessThanOrEqualTo(0)) {
+    throw new Error('Sale and listing quantities must be greater than 0');
+  }
+
+  if (saleQty.greaterThan(listingQty)) {
+    throw new Error('Sale quantity cannot exceed listing quantity');
+  }
+
+  const scrap = await tx.scrapRecord.findUnique({
+    where: { id: scrapId },
+    include: { owner: { select: { businessType: true } } }
+  });
+
+  if (!scrap) {
+    throw notFoundError('Scrap record not found');
+  }
+
+  const total = new Prisma.Decimal(scrap.totalQuantityKg);
+  const currentSold = new Prisma.Decimal(scrap.soldQuantityKg || 0);
+  const currentListed = new Prisma.Decimal(scrap.listedQuantityKg || 0);
+
+  const newSold = currentSold.add(saleQty);
+  if (newSold.greaterThan(total)) {
+    throw new Error('Sold quantity exceeds total scrap quantity');
+  }
+
+  const rawListed = currentListed.sub(listingQty);
+  const newListed = rawListed.lessThan(0) ? new Prisma.Decimal(0) : rawListed;
+  const newAvailable = total.sub(newListed).sub(newSold);
+
+  if (newAvailable.lessThan(0)) {
+    throw new Error('Insufficient available scrap quantity');
+  }
+
+  const newStatus = computeScrapStatus(total, newListed, newAvailable);
+
+  const updatedScrap = await tx.scrapRecord.update({
+    where: { id: scrap.id },
+    data: {
+      listedQuantityKg: newListed,
+      soldQuantityKg: newSold,
+      availableQuantityKg: newAvailable,
+      status: newStatus
+    }
+  });
+
+  return {
+    updatedScrap,
+    sellerType: scrap.owner?.businessType || null
+  };
+};
+
+const notFoundError = (message = 'Scrap record not found') => {
+  const error = new Error(message);
   error.statusCode = 404;
+  return error;
+};
+
+const forbiddenError = (message = 'You do not have permission to access this scrap record') => {
+  const error = new Error(message);
+  error.statusCode = 403;
   return error;
 };
 
@@ -33,6 +106,10 @@ export const createScrap = async (data, userId, organisationId) => {
 };
 
 export const getScraps = async (organisationId, options = {}) => {
+  if (!organisationId) {
+    throw forbiddenError();
+  }
+
   const { page, limit } = options;
   const query = {
     where: { ownerId: organisationId },
@@ -52,10 +129,24 @@ export const getScraps = async (organisationId, options = {}) => {
 
 
 export const getScrapById = async (id, organisationId) => {
-  return await prisma.scrapRecord.findFirst({
-    where: { id, ownerId: organisationId },
-    include: { category: true }
+  if (!organisationId) {
+    throw forbiddenError();
+  }
+
+  const scrap = await prisma.scrapRecord.findUnique({
+    where: { id },
+    include: { category: true, images: true }
   });
+
+  if (!scrap) {
+    throw notFoundError();
+  }
+
+  if (scrap.ownerId !== organisationId) {
+    throw forbiddenError();
+  }
+
+  return scrap;
 };
 
 export const updateScrap = async (id, data, organisationId) => {
@@ -98,6 +189,9 @@ export const updateScrap = async (id, data, organisationId) => {
 };
 
 export const deleteScrap = async (id, organisationId) => {
+  // Verify existence and ownership before deleting
+  await getScrapById(id, organisationId);
+
   const result = await prisma.scrapRecord.deleteMany({
     where: { id, ownerId: organisationId }
   });
